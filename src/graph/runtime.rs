@@ -1,5 +1,9 @@
 use super::*;
-use crate::{Trace, ode::Stepper, report::quote};
+use crate::{
+    Trace,
+    ode::{Stepper, Trial, TrialError, TrialStep},
+    report::quote,
+};
 use std::cell::Cell;
 
 #[derive(Debug)]
@@ -72,7 +76,7 @@ struct Memory {
 }
 
 fn near(a: f64, b: f64) -> bool {
-    (a - b).abs() <= 16. * f64::EPSILON * a.abs().max(b.abs())
+    a.is_finite() && b.is_finite() && (a - b).abs() <= 16. * f64::EPSILON * a.abs().max(b.abs())
 }
 fn due(t: f64, p: f64) -> bool {
     near(t, (t / p).round() * p)
@@ -110,6 +114,7 @@ fn calendar(g: &Graph) -> Result<Vec<f64>> {
             _ => {}
         }
     }
+    grids.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
     grids.dedup();
     for (start, per) in grids {
         for n in 0..=limits::SAMPLES {
@@ -123,11 +128,6 @@ fn calendar(g: &Graph) -> Result<Vec<f64>> {
             stamps.push(t);
         }
     }
-    stamps.sort_by(f64::total_cmp);
-    stamps.dedup_by(|a, b| near(*a, *b));
-    if stamps.len() > limits::SAMPLES || stamps.len() > limits::MODEL_WORK / g.slots {
-        return Err("G_LIMIT simulation budget exceeded".into());
-    }
     for t in &mut stamps {
         let q = (*t / g.dt).round() * g.dt;
         if near(*t, g.end) {
@@ -136,13 +136,65 @@ fn calendar(g: &Graph) -> Result<Vec<f64>> {
             *t = q
         }
     }
+    // Canonicalize before merging: otherwise two distinct stamps may
+    // independently snap to the same base point and fire its tasks twice.
+    stamps.sort_by(f64::total_cmp);
+    stamps.dedup_by(|a, b| near(*a, *b));
+    if stamps.last().is_some_and(|&t| near(t, g.end)) {
+        *stamps.last_mut().expect("calendar includes END") = g.end;
+    }
+    if stamps.len() > limits::SAMPLES || stamps.len() > limits::MODEL_WORK / g.slots {
+        return Err("G_LIMIT simulation budget exceeded".into());
+    }
     Ok(stamps)
+}
+
+/// Reverse traversal through direct port dependencies only; state outputs
+/// do not pass changes through until an actual state update.
+fn rhs_dependencies(g: &Graph) -> Vec<bool> {
+    let mut used = vec![false; g.slots];
+    for b in &g.blocks {
+        match &b.op {
+            Op::Integrator | Op::Derivative(_) | Op::Pid(_) => used[b.inputs[0]] = true,
+            Op::Linear(sys) if sys.order() != 0 => used[b.inputs[0]] = true,
+            _ => {}
+        }
+    }
+    for &i in g.order.iter().rev() {
+        let b = &g.blocks[i];
+        // A sampled output is a memory barrier during continuous
+        // evaluation; only its observable held update can change the RHS.
+        if b.desc.period.is_some() || matches!(b.op, Op::Relay(..)) {
+            continue;
+        }
+        match b.op {
+            Op::Mux => {
+                for (j, &q) in b.inputs.iter().enumerate() {
+                    used[q] |= used[b.output + j];
+                }
+            }
+            Op::Demux => {
+                for j in 0..b.desc.outputs.len() {
+                    used[b.inputs[0] + j] |= used[b.output + j];
+                }
+            }
+            Op::Selector(j) => used[b.inputs[0] + j] |= used[b.output],
+            _ if b.desc.direct && used[b.output] => {
+                for &q in &b.inputs {
+                    used[q] = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    used
 }
 
 struct Context<'a> {
     graph: &'a Graph,
     mem: Vec<Memory>,
     work: Cell<usize>,
+    rhs_uses: Vec<bool>,
 }
 #[derive(PartialEq, Clone, Copy)]
 enum Phase {
@@ -153,7 +205,7 @@ enum Phase {
 impl Context<'_> {
     /// Pure with respect to signals and state. The evaluation budget counts
     /// successful and failed numerical probes, not just published samples.
-    fn evaluate(&self, t: f64, x: &[f64], phase: Phase) -> Result<Vec<f64>> {
+    fn evaluate(&self, t: f64, x: &[f64], phase: Phase) -> Trial<Vec<f64>> {
         let g = self.graph;
         self.work.set(
             self.work
@@ -261,12 +313,15 @@ impl Context<'_> {
                             .0
                     }
                 };
-                if !value.is_finite() {
-                    return Err("non-finite output".into());
-                }
                 Ok(value)
             };
             let value = run().map_err(|e| format!("G_EVAL {}.0 t={t}: {e}", b.desc.id))?;
+            if !value.is_finite() {
+                return Err(TrialError::Numeric(format!(
+                    "G_EVAL {}.0 t={t}: non-finite output",
+                    b.desc.id
+                )));
+            }
             y[b.output] = value;
             match b.op {
                 Op::Mux => {
@@ -284,7 +339,7 @@ impl Context<'_> {
         }
         Ok(y)
     }
-    fn rhs(&self, t: f64, x: &[f64], edge: f64) -> Result<Vec<f64>> {
+    fn rhs(&self, t: f64, x: &[f64], edge: f64) -> Trial<Vec<f64>> {
         let y = self.evaluate(
             t,
             x,
@@ -326,6 +381,7 @@ impl Context<'_> {
             if matches!(b.op, Op::Delay | Op::DiscreteIntegrator)
                 && b.desc.period.is_some_and(|p| due(t, p))
             {
+                restart |= self.rhs_uses[b.output] && m.held != m.pending;
                 m.held = m.pending;
             }
         }
@@ -333,12 +389,16 @@ impl Context<'_> {
         for (b, m) in self.graph.blocks.iter().zip(&mut self.mem) {
             match b.op {
                 Op::Relay(..) => {
-                    restart |= m.held != y[b.output];
+                    restart |= self.rhs_uses[b.output] && m.held != y[b.output];
                     m.held = y[b.output];
                 }
-                Op::Step(at, ..) if near(t, at) => restart = true,
-                Op::Pulse(w, p, ..) if pulse(t, w, p, true) != pulse(t, w, p, false) => {
-                    restart = true
+                Op::Step(at, lo, hi) if near(t, at) && lo != hi => {
+                    restart |= self.rhs_uses[b.output]
+                }
+                Op::Pulse(w, p, hi, lo)
+                    if hi != lo && pulse(t, w, p, true) != pulse(t, w, p, false) =>
+                {
+                    restart |= self.rhs_uses[b.output];
                 }
                 _ => {}
             }
@@ -346,7 +406,7 @@ impl Context<'_> {
                 && due(t, p)
             {
                 ticks.entry(b.desc.id.clone()).or_default().push(t);
-                restart = true;
+                restart |= self.rhs_uses[b.output] && m.held != y[b.output];
                 let u = || y[b.inputs[0]];
                 match b.op {
                     Op::Delay => m.pending = u(),
@@ -365,16 +425,15 @@ impl Context<'_> {
 }
 
 impl Guard {
-    fn crossed(&self, lo: f64, hi: f64) -> bool {
+    fn crossed(&self, lo: (f64, f64), hi: (f64, f64)) -> bool {
         let b = self.threshold;
-        // A cancellation such as -1 + RK4(1) may leave one ulp of
-        // the starting state even when the threshold itself is zero.
-        // Use the local scale, never a fixed floor for small signals.
-        let fuzz = 8. * f64::EPSILON * lo.abs().max(hi.abs()).max(b.abs());
+        // Compare compensated states, not a distance from the threshold.
+        let below = |(x, d): (f64, f64)| x < b || (x == b && d < 0.);
+        let above = |(x, d): (f64, f64)| x > b || (x == b && d > 0.);
         if self.rising {
-            lo < b && hi > lo && (hi >= b || b - hi <= fuzz)
+            below(lo) && !below(hi)
         } else {
-            lo > b && hi < lo && (hi <= b || hi - b <= fuzz)
+            above(lo) && !above(hi)
         }
     }
 }
@@ -412,18 +471,48 @@ impl Context<'_> {
     ) -> Result<()> {
         let g = self.graph;
         let rhs = |t, x: &[f64]| self.rhs(t, x, edge);
-        while t < edge && !x.is_empty() {
-            let (end, y) = step.advance(g.method, t, edge, x, rhs)?;
-            let trial = |h| {
-                step.trial(g.method, t, h, x, rhs)
-                    .map(|p| p.0)
-                    .map_err(|e| format!("event probe t={t} h={h}: {e}"))
+        let mut bound = edge;
+        'advance: while t < edge && !x.is_empty() {
+            let (end, y) = step.advance(g.method, t, bound, x, rhs)?;
+            let trial = |probe: f64| -> Result<std::result::Result<TrialStep, String>> {
+                if g.method == Solver::Bdf2 {
+                    // A BDF2 step may use BE below a step-ratio cutoff.
+                    // Root-find on one continuous interpolant of the
+                    // accepted endpoints instead of switching formulas.
+                    let f = (probe - t) / (end - t);
+                    let state = x
+                        .iter()
+                        .zip(&y.state)
+                        .map(|(a, b)| (1. - f) * a + f * b)
+                        .collect();
+                    return Ok(Ok(TrialStep {
+                        state,
+                        low: vec![0.; x.len()],
+                        error: 0.,
+                    }));
+                }
+                let estimate = step.trial(g.method, t, probe, x, rhs);
+                match estimate {
+                    Ok(z) if !z.error.is_finite() || z.error > 1. => {
+                        Ok(Err(format!("embedded error={}", z.error)))
+                    }
+                    Ok(z) => Ok(Ok(z)),
+                    Err(e) if e.retryable() && matches!(g.method, Solver::Rk45 { .. }) => {
+                        Ok(Err(e.into()))
+                    }
+                    Err(e) => Err(format!(
+                        "event probe t={t} h={}: {}",
+                        probe - t,
+                        String::from(e)
+                    )),
+                }
             };
             let mut roots = Vec::new();
             let mut first = end;
             for guard in &g.guards {
                 let q = g.blocks[guard.block].state;
-                if !guard.crossed(x[q], y[q]) {
+                let start = (x[q], step.low(q));
+                if !guard.crossed(start, (y.state[q], y.low[q])) {
                     continue;
                 }
                 let (mut a, mut b) = (t, end);
@@ -432,7 +521,14 @@ impl Context<'_> {
                     if m == a || m == b {
                         break;
                     }
-                    if guard.crossed(x[q], trial(m - t)?[q]) {
+                    let mid = match trial(m)? {
+                        Ok(y) => y,
+                        Err(reason) => {
+                            bound = step.retry_half(g.method, t, end, "event probe", &reason)?;
+                            continue 'advance;
+                        }
+                    };
+                    if guard.crossed(start, (mid.state[q], mid.low[q])) {
                         b = m
                     } else {
                         a = m
@@ -445,18 +541,29 @@ impl Context<'_> {
                 roots.push((b, guard));
             }
             if roots.is_empty() {
-                step.commit(end - t, x);
-                *x = y;
+                step.commit(end - t, x, y.low);
+                *x = y.state;
                 t = end;
+                bound = edge;
                 continue;
             }
             if first <= t || out.events.len() + roots.len() > 4096 {
                 return Err(format!("G_EVENT event limit t={t} h={}", end - t));
             }
-            let mut z = if first == end { y } else { trial(first - t)? };
+            let mut z = if first == end {
+                y
+            } else {
+                match trial(first)? {
+                    Ok(y) => y,
+                    Err(reason) => {
+                        bound = step.retry_half(g.method, t, end, "event probe", &reason)?;
+                        continue 'advance;
+                    }
+                }
+            };
             // BTreeMap ID order for simultaneous events. Conflicting resets
             // are rejected rather than silently choosing a last writer.
-            let mut reset = vec![false; z.len()];
+            let mut reset = vec![false; z.state.len()];
             for (root, guard) in roots {
                 if !near(first, root) {
                     continue;
@@ -472,15 +579,17 @@ impl Context<'_> {
                 out.events.push(Event {
                     id: guard.id.clone(),
                     time: first,
-                    before: b.unit.from_si(z[b.state])?,
+                    before: b.unit.from_si(z.state[b.state])?,
                     after: b.unit.from_si(guard.reset)?,
                 });
-                z[b.state] = guard.reset;
+                z.state[b.state] = guard.reset;
+                z.low[b.state] = 0.;
             }
-            step.commit(first - t, x);
+            step.commit(first - t, x, z.low);
             step.restart();
-            *x = z;
+            *x = z.state;
             t = first;
+            bound = edge;
             if t < edge {
                 out.push(g, t, &self.evaluate(t, x, Phase::Continuous)?)?;
             }
@@ -511,6 +620,7 @@ impl Graph {
         let mut ctx = Context {
             graph: self,
             work: Cell::new(limits::MODEL_WORK),
+            rhs_uses: rhs_dependencies(self),
             mem: self
                 .blocks
                 .iter()

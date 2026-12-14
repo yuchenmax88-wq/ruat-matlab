@@ -2,7 +2,7 @@
 
 **继续开发**　[当前进度与下一步](docs/PROGRESS.md) · [换设备或会话](docs/CONTINUE.md) · [V0.4 至 V2.0 路线图](docs/ROADMAP.md) · [Codex 协作约定](AGENTS.md)
 
-> v0.4 分支增加[信号图、求解器与控制系统](docs/GRAPH.md)，支持从命令行复算[七组独立验收工程](docs/ACCEPTANCE.md)。图形化拖拽和原生桌面工作台不属于本版。
+> V0.4.5 的[信号图、求解器与控制系统](docs/GRAPH.md)已合入 `main`，可从命令行复算[七组独立验收工程](docs/ACCEPTANCE.md)。V0.4.6 修复已知数值和单位边界问题，已通过 Windows 本地验收，尚未发布；见[补丁范围与验证状态](docs/PROGRESS.md#v046-补丁范围)。不包含原生桌面工作台、拖拽建模或通用 DAE。
 
 RUAT 0.4 是用 Rust 自研的轻量科学计算与仿真工作区。标量、实矩阵、仿真和验证共用一个数值库。基础命令行仅依赖 Rust 标准库。可选的离线工作区用浏览器显示脚本、矩阵、曲线和检查结果。
 
@@ -61,7 +61,7 @@ x = A \ b
 - [MATLAB 对照方案、实测误差和耗时](docs/PARITY.md)
 - [电阻拟合](examples/fit.m) · [线性方程](examples/solve.m) · [衰减振荡](examples/signal.m)
 
-**兼容范围**　目前支持部分实数与复数矩阵脚本、CSR 稀疏坐标/CG、显式微分方程、固定步长 RK4。完整 .m 语言、Simulink 的 .slx 文件、拖拽建模和通用网表求解尚未实现。
+**兼容范围**　工作区支持部分实数与复数矩阵脚本及 CSR 稀疏坐标运算和 CG；旧 `ruat 1/2` 方程使用固定步长 RK4，独立 `ruat-graph 1` 有[另外的求解器和事件选项](docs/GRAPH.md)。不支持完整 `.m` 语言、Simulink `.slx` 文件或通用物理网表求解。
 
 ## 独立运行方程模型
 

@@ -127,15 +127,38 @@ fn polynomial(mut a: Vec<f64>) -> Result<Vec<f64>> {
     a.drain(..skip);
     Ok(a)
 }
-fn conv(a: &[f64], b: &[f64]) -> Vec<f64> {
+// Exponent of the least-significant nonzero bit of a finite nonzero f64.
+fn low_bit(x: f64) -> i32 {
+    let bits = x.to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i32;
+    let fraction = bits & ((1 << 52) - 1);
+    if exponent == 0 {
+        -1074 + fraction.trailing_zeros() as i32
+    } else {
+        exponent - 1075 + (fraction | (1 << 52)).trailing_zeros() as i32
+    }
+}
+
+fn conv(a: &[f64], b: &[f64]) -> Result<Vec<f64>> {
     let mut p = vec![0.; a.len() + b.len() - 1];
-    for (i, u) in a.iter().enumerate() {
-        for (j, v) in b.iter().enumerate() {
-            p[i + j] += u * v;
+    for (i, &u) in a.iter().enumerate() {
+        for (j, &v) in b.iter().enumerate() {
+            let product = u * v;
+            if !product.is_finite()
+                || (product.abs() < f64::MIN_POSITIVE
+                    && u != 0.
+                    && v != 0.
+                    && low_bit(u) + low_bit(v) < -1074)
+            {
+                return Err("transfer coefficient product out of range".into());
+            }
+            p[i + j] += product;
         }
     }
-    p
+    checked(&p)?;
+    Ok(p)
 }
+
 impl Transfer {
     pub fn new(num: Vec<f64>, den: Vec<f64>) -> Result<Self> {
         let num = polynomial(num)?;
@@ -146,20 +169,70 @@ impl Transfer {
         Ok(Self { num, den })
     }
     pub fn series(&self, next: &Self) -> Result<Self> {
-        Self::new(conv(&self.num, &next.num), conv(&self.den, &next.den))
+        self.interconnect(next, false)
     }
+
     /// G/(1 + GH), negative feedback.
     pub fn feedback(&self, h: &Self) -> Result<Self> {
-        let mut den = conv(&self.den, &h.den);
-        let loop_num = conv(&self.num, &h.num);
-        for (d, n) in den.iter_mut().rev().zip(loop_num.iter().rev()) {
-            *d += n;
-        }
-        if den[0] == 0. {
+        self.interconnect(h, true)
+    }
+
+    fn interconnect(&self, other: &Self, feedback: bool) -> Result<Self> {
+        let combine = |a: &Self, b: &Self| -> Result<(Vec<f64>, Vec<f64>)> {
+            let mut den = conv(&a.den, &b.den)?;
+            if feedback {
+                let loop_num = conv(&a.num, &b.num)?;
+                for (d, n) in den.iter_mut().rev().zip(loop_num.iter().rev()) {
+                    *d += n;
+                }
+                checked(&den)?;
+            }
+            let num = conv(&a.num, if feedback { &b.den } else { &b.num })?;
+            Ok((num, den))
+        };
+        // Ordinary inputs retain the original coefficient representation.
+        // If products leave the exponent range, retry with one exact shared
+        // power of two per transfer; this leaves both interconnection
+        // formulas invariant. Never drop a coefficient to make it fit.
+        let (num, den) =
+            combine(self, other).or_else(|_| combine(&self.scaled()?, &other.scaled()?))?;
+        if feedback && den[0] == 0. {
             return Err("singular direct feedthrough loop".into());
         }
-        Self::new(conv(&self.num, &h.den), den)
+        Self::new(num, den)
     }
+
+    fn scaled(&self) -> Result<Self> {
+        let max = self
+            .num
+            .iter()
+            .chain(&self.den)
+            .map(|x| x.abs())
+            .fold(0., f64::max);
+        let bits = max.to_bits();
+        let exponent = bits & (0x7ff << 52);
+        let scale = f64::from_bits(if exponent == 0 {
+            1 << (63 - bits.leading_zeros())
+        } else {
+            exponent
+        });
+        let scale_coefficients = |p: &[f64]| -> Result<Vec<f64>> {
+            p.iter()
+                .map(|&x| {
+                    let y = x / scale;
+                    if y * scale != x {
+                        return Err("transfer coefficient scaling would lose precision".into());
+                    }
+                    Ok(y)
+                })
+                .collect()
+        };
+        Self::new(
+            scale_coefficients(&self.num)?,
+            scale_coefficients(&self.den)?,
+        )
+    }
+
     pub fn state_space(&self) -> Result<StateSpace> {
         let n = self.den.len() - 1;
         let mut num = vec![0.; n + 1];
@@ -215,20 +288,146 @@ impl Transfer {
     pub fn zeros(&self) -> Result<Vec<C>> {
         roots(&self.num)
     }
-    /// Boundary is deliberately inconclusive (including imaginary-axis poles).
+    /// Strictly outside the margin only when the shifted polynomial certifies it.
+    /// Boundary includes poles in the margin and numerically inconclusive tests.
     pub fn stability(&self, margin: f64) -> Result<Stability> {
         if !margin.is_finite() || margin < 0. {
             return Err("invalid stability margin".into());
         }
-        let p = self.poles()?;
-        Ok(if p.iter().any(|z| z.re > margin) {
-            Stability::Unstable
-        } else if p.iter().any(|z| z.re >= -margin) {
-            Stability::Boundary
-        } else {
+        let left = shifted_hurwitz(&self.den, -margin);
+        Ok(if left == Some(true) {
             Stability::Stable
+        } else if (if margin == 0. {
+            left
+        } else {
+            shifted_hurwitz(&self.den, margin)
+        }) == Some(false)
+        {
+            Stability::Unstable
+        } else {
+            Stability::Boundary
         })
     }
+}
+
+// Enclose real arithmetic on the stored f64 coefficients, not coefficient
+// uncertainty in the physical model. Overflow makes the test inconclusive.
+#[derive(Clone, Copy)]
+struct Interval(f64, f64);
+impl Interval {
+    const ZERO: Self = Self(0., 0.);
+
+    fn exact(x: f64) -> Self {
+        Self(x, x)
+    }
+
+    fn zero(self) -> bool {
+        self.0 == 0. && self.1 == 0.
+    }
+
+    fn rounded(lo: f64, hi: f64) -> Option<Self> {
+        let (lo, hi) = (lo.next_down(), hi.next_up());
+        (lo.is_finite() && hi.is_finite()).then_some(Self(lo, hi))
+    }
+
+    fn add(self, rhs: Self) -> Option<Self> {
+        if self.zero() {
+            Some(rhs)
+        } else if rhs.zero() {
+            Some(self)
+        } else {
+            Self::rounded(self.0 + rhs.0, self.1 + rhs.1)
+        }
+    }
+
+    fn negate(self) -> Self {
+        Self(-self.1, -self.0)
+    }
+
+    fn extrema(self, rhs: Self, operation: impl Fn(f64, f64) -> f64) -> Option<Self> {
+        let ends = [
+            operation(self.0, rhs.0),
+            operation(self.0, rhs.1),
+            operation(self.1, rhs.0),
+            operation(self.1, rhs.1),
+        ];
+        if ends.iter().any(|x| !x.is_finite()) {
+            return None;
+        }
+        Self::rounded(
+            ends.into_iter().fold(f64::INFINITY, f64::min),
+            ends.into_iter().fold(f64::NEG_INFINITY, f64::max),
+        )
+    }
+
+    fn mul(self, rhs: Self) -> Option<Self> {
+        if self.zero() || rhs.zero() {
+            Some(Self::ZERO)
+        } else {
+            self.extrema(rhs, |a, b| a * b)
+        }
+    }
+
+    fn div_positive(self, rhs: Self) -> Option<Self> {
+        debug_assert!(rhs.0 > 0.);
+        self.extrema(rhs, |a, b| a / b)
+    }
+}
+
+/// Routh's criterion for p(s + axis). A wholly positive first column
+/// certifies all poles strictly to the left of axis. A negative pivot with
+/// certified positive predecessors proves a pole strictly to its right:
+/// that sign persists under an arbitrarily small further right shift, which
+/// would have made the polynomial Hurwitz if there were only axis poles.
+/// Without a reliable pivot, do not infer a side from rounded roots.
+fn shifted_hurwitz(p: &[f64], axis: f64) -> Option<bool> {
+    let sign = p[0].signum();
+    let mut shifted: Vec<_> = p.iter().map(|x| Interval::exact(sign * x)).collect();
+    if axis != 0. {
+        // Horner translation; shifted[..i] has the current coefficients in
+        // descending powers. The leading coefficient is unchanged.
+        for i in 1..shifted.len() {
+            for j in (1..=i).rev() {
+                shifted[j] = shifted[j].add(shifted[j - 1].mul(Interval::exact(axis))?)?;
+            }
+        }
+    }
+    // With no roots strictly to the right, every real or conjugate
+    // factor of the positively normalized polynomial is nonnegative
+    // coefficientwise. This also detects right-hand poles such as +1 in
+    // s^2 - 1, where the first non-leading Routh pivot is exactly zero.
+    if shifted.iter().any(|c| c.1 < 0.) {
+        return Some(false);
+    }
+    let n = shifted.len() - 1;
+    let mut top: Vec<_> = shifted.iter().step_by(2).copied().collect();
+    let mut row: Vec<_> = shifted.iter().skip(1).step_by(2).copied().collect();
+    row.resize(top.len(), Interval::ZERO);
+    let mut next = vec![Interval::ZERO; top.len()];
+    for i in 0..n {
+        let pivot = row[0];
+        if pivot.1 < 0. {
+            return Some(false);
+        }
+        if pivot.0 <= 0. {
+            return None;
+        }
+        if i + 1 < n {
+            // Swaps recycle two older rows, including their nonzero tails.
+            // Every new row has a zero in the last (padding) column.
+            next.fill(Interval::ZERO);
+            for j in 0..top.len() - 1 {
+                next[j] = if row[j + 1].zero() {
+                    top[j + 1]
+                } else {
+                    top[j + 1].add(top[0].div_positive(pivot)?.mul(row[j + 1])?.negate())?
+                };
+            }
+            std::mem::swap(&mut top, &mut row);
+            std::mem::swap(&mut row, &mut next);
+        }
+    }
+    Some(true)
 }
 
 fn mul(a: C, b: C) -> C {
@@ -380,7 +579,16 @@ impl Pid {
         let filter = if self.kd == 0. {
             x[1]
         } else {
-            x[1] - (e - x[1]) * (-period / self.tau).exp_m1()
+            let exponent = -period / self.tau;
+            let delta = x[1] - e;
+            // Anchor the update at the endpoint with the larger weight.
+            // expm1 preserves a short increment; exp retains a decayed
+            // initial state when expm1 would round all the way to -1.
+            if exponent >= -std::f64::consts::LN_2 {
+                delta.mul_add(exponent.exp_m1(), x[1])
+            } else {
+                delta.mul_add(exponent.exp(), e)
+            }
         };
         let next = [x[0] + period * i, filter];
         checked(&next)?;

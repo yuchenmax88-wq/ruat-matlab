@@ -156,7 +156,9 @@ impl Project {
             let u = crate::Unit::parse(axis.unit)?;
             for item in model.bindings.iter().filter(|p| p.id == axis.slot) {
                 let target = crate::Unit::parse(&item.unit)?;
-                if u.dimension != target.dimension || u.kind != target.kind {
+                if u.dimension != target.dimension
+                    || u.legacy_parameter_kind() != target.legacy_parameter_kind()
+                {
                     return Err(format!("unit mismatch for {}", axis.slot));
                 }
                 for &v in axis.values.values() {

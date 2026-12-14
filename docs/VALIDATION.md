@@ -1,6 +1,6 @@
 # RUAT 验收记录
 
-0.4 的当前验收见[七组工程和独立参考](ACCEPTANCE.md)、[图接口与边界](GRAPH.md)及[实测交接记录](PROGRESS.md)。复算：`cargo run --locked --offline --example acceptance`。
+[V0.4.6 已通过 Windows 本地验收](PROGRESS.md#v046-补丁范围)；[交接记录](PROGRESS.md)单列远端 V0.4.5 历史证据。本轮没有远端 CI 或安装包。[七组工程和独立参考](ACCEPTANCE.md)不变，复算：`cargo run --locked --offline --example acceptance`。[图接口与边界](GRAPH.md)说明当前行为和未覆盖的范围。
 
 ## RUAT 0.3 历史记录
 

@@ -15,20 +15,24 @@ git clone https://github.com/yuchenmax88-wq/rust-matlab.git
 cd rust-matlab
 ```
 
-在仓库根目录执行。默认分支的入口能帮助旧设备发现已经切换的开发分支。
+在仓库根目录执行，先确认本机改动和远端分支：
 
 ```sh
 git status -sb
-git fetch origin
-git show origin/main:docs/PROGRESS.md
 git branch -avv
+git log -5 --oneline
+git fetch origin
+git ls-remote --heads origin
+git show origin/main:docs/PROGRESS.md
 ```
 
-V0.4 交接请以 `origin/v0.4` 的进度为准。默认分支入口可能仍指向旧版；先核对远端分支，避免在主分支上进行研发。如后续已有明确交接，改用最新指定分支。新克隆只有一个同名远端分支时，`git switch` 会自动建立本地跟踪分支。有未提交工作或分支已分叉时，先保留并核对本地修改，不要强制切换。
+V0.4.5 的已同步基线是 `origin/main` 上的 `085eb95`。原远端 `v0.4` 分支已不在远端列表，不要从旧设备的本地同名分支继续；若已有较新的、明确指定的开发分支，先核实它再接续。若联网命令失败，可查看本地代码和历史证据，但不要把缓存的 `origin/main` 当作实时远端状态。存在未提交修改、本地独有提交或分叉时，先保留并核对，不强制切换或覆盖。
+
+只在确认本地改动已处理、且目标确为 `main` 时更新：
 
 ```sh
-git switch v0.4
-git pull --ff-only origin v0.4
+git switch main
+git merge --ff-only origin/main
 git status -sb
 git log -5 --oneline
 ```
@@ -67,7 +71,7 @@ cargo test --locked --offline
 cargo build --locked --offline --release
 ```
 
-离线页面或共享计算接口有改动时，另装 WebAssembly 目标和 Node.js，执行以下验证。首次下载工具链组件需要网络。生成的 `target/RUAT.html` 可以直接在浏览器中打开。
+共享计算接口或离线页面改动时，安装 WebAssembly 编译目标和 Node.js，再运行完整门禁 `cargo run --locked --offline --example quality -- --full`。首次下载工具链组件需要网络。也可用下列命令单独复查离线页面；生成的 `target/RUAT.html` 可以直接在浏览器中打开。
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -81,5 +85,7 @@ node validation/offline.mjs
 2. 查看 `git status -sb`、`git diff` 和 `git diff --cached`。只暂存相关文件，排除本机路径、私人数据和构建产物。注意工程及工作区可能包含脚本历史。
 3. 获得上传授权后，提交并推送代码及进度。以当前跟踪分支为例，执行 `git fetch origin` 后比较 `git rev-parse HEAD` 与 `git rev-parse '@{upstream}'`，并用 `git status -sb` 确认未同步改动。换分支时还要检查默认分支的进度入口。
 4. 在交接回复中写出分支、提交、测试结论和剩余工作。没有联网或未获上传授权时说明本地状态，避免另一台设备误以为已经同步。
+
+验收记录至少包含版本、精确提交（未提交则写出基线及本地改动范围）、环境和工具链、实跑命令及退出码、测试数量、独立参考的版本与误差、已知限制。远端 CI 如有结果，应写明对应提交、运行链接和平台；本地 release 构建不等于发布安装包。未执行的路径、未验证的平台和独立算例的适用范围单列。
 
 项目将可复用的决定和测试证据保存在 Git 中。手工编辑、未遵循 AGENTS.md 的工具和仅存在于聊天中的新决定，仍需在交接时写入仓库。

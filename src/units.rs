@@ -46,6 +46,31 @@ pub struct Unit {
     pub dimension: Dimension,
     scale: f64,
     offset: f64,
+    kelvin: bool,
+    ambiguous_signal: bool,
+}
+
+#[derive(Clone, Copy)]
+enum AtomKind {
+    Unity,
+    Angle,
+    Time,
+    Frequency,
+    Kelvin,
+    Other,
+}
+
+impl AtomKind {
+    fn of_base(name: &str) -> Self {
+        match name {
+            "1" => Self::Unity,
+            "rad" | "deg" => Self::Angle,
+            "s" => Self::Time,
+            "Hz" => Self::Frequency,
+            "K" => Self::Kelvin,
+            _ => Self::Other,
+        }
+    }
 }
 
 fn base(name: &str) -> Option<[i16; 7]> {
@@ -75,13 +100,13 @@ fn base(name: &str) -> Option<[i16; 7]> {
         _ => return None,
     })
 }
-fn atom(name: &str) -> Result<(Dimension, f64)> {
+fn atom(name: &str) -> Result<(Dimension, f64, AtomKind)> {
     let factor = |s: &str| if matches!(s, "g" | "L") { 1e-3 } else { 1. };
     if let Some(d) = base(name) {
-        return Ok((Dimension(d), factor(name)));
+        return Ok((Dimension(d), factor(name), AtomKind::of_base(name)));
     }
     if name == "deg" {
-        return Ok((ONE, std::f64::consts::PI / 180.));
+        return Ok((ONE, std::f64::consts::PI / 180., AtomKind::Angle));
     }
     for (prefix, scale) in [
         ("T", 1e12),
@@ -104,7 +129,7 @@ fn atom(name: &str) -> Result<(Dimension, f64)> {
             && !matches!(s, "kg" | "1")
             && let Some(d) = base(s)
         {
-            return Ok((Dimension(d), scale * factor(s)));
+            return Ok((Dimension(d), scale * factor(s), AtomKind::of_base(s)));
         }
     }
     Err(format!("unknown unit {name}"))
@@ -127,11 +152,15 @@ impl Unit {
                 dimension: Dimension([0, 0, 0, 0, 1, 0, 0]),
                 scale,
                 offset,
+                kelvin: false,
+                ambiguous_signal: false,
             });
         }
         let mut dimension = ONE;
         let mut scale = 1.;
         let mut sign = 1i16;
+        let (mut angle, mut time, mut frequency, mut kelvin) = (0i32, 0i32, 0i32, 0i32);
+        let mut other = false;
         for part in s.split_inclusive(['*', '/']) {
             let item = part.trim_end_matches(['*', '/']);
             let (name, power) = if let Some((name, exp)) = item.split_once('^') {
@@ -143,7 +172,16 @@ impl Unit {
             } else {
                 (item, sign)
             };
-            let (d, f) = atom(name)?;
+            let (d, f, primitive) = atom(name)?;
+            let exponent = i32::from(power);
+            match primitive {
+                AtomKind::Unity => (),
+                AtomKind::Angle => angle += exponent,
+                AtomKind::Time => time += exponent,
+                AtomKind::Frequency => frequency += exponent,
+                AtomKind::Kelvin => kelvin += exponent,
+                AtomKind::Other => other |= exponent != 0,
+            }
             dimension = dimension.add_multiple(d, power)?;
             scale *= f.powi(power as i32);
             if !scale.is_normal() {
@@ -154,23 +192,33 @@ impl Unit {
         if s.ends_with(['*', '/']) {
             return Err("trailing unit operator".into());
         }
-        let simple = |name: &str| !name.contains(['*', '/', '^']);
-        let angle = |name: &str| name == "deg" || (simple(name) && name.ends_with("rad"));
-        let kind = if angle(s) {
-            Kind::Angle
-        } else if s.strip_suffix("/s").is_some_and(angle) {
-            Kind::AngularSpeed
-        } else if simple(s) && s.ends_with("Hz") {
-            Kind::Frequency
-        } else {
-            Kind::Ordinary
+        // Classify named quantities from their parsed factors. Bare reciprocal
+        // seconds remain an ordinary rate; they do not specify cycles or radians.
+        let kind = match (angle, time, frequency, kelvin, other) {
+            (1, 0, 0, 0, false) => Kind::Angle,
+            (1, -1, 0, 0, false) => Kind::AngularSpeed,
+            (0, 0, 1, 0, false) => Kind::Frequency,
+            _ => Kind::Ordinary,
         };
         Ok(Self {
             kind,
             dimension,
             scale,
             offset: 0.,
+            kelvin: (angle, time, frequency, kelvin, other) == (0, 0, 0, 1, false),
+            ambiguous_signal: kind == Kind::Ordinary && (angle != 0 || frequency != 0),
         })
+    }
+
+    /// Old project/database formats have no distinction between temperature
+    /// scales and temperature intervals. Only those parameter APIs use this
+    /// grouping, never graph ports (where K is linear).
+    pub(crate) fn legacy_parameter_kind(self) -> Kind {
+        if self.kelvin {
+            Kind::AbsoluteTemperature
+        } else {
+            self.kind
+        }
     }
     pub(crate) fn coherent(s: &str) -> Result<Dimension> {
         let u = Self::parse(s)?;
@@ -204,6 +252,13 @@ impl Unit {
         if self.dimension != to.dimension {
             return Err("incompatible units".into());
         }
+        if (self.ambiguous_signal && to.kind != Kind::Ordinary)
+            || (to.ambiguous_signal && self.kind != Kind::Ordinary)
+        {
+            return Err(
+                "ambiguous angle or frequency units; use an explicit equivalent unit".into(),
+            );
+        }
         // The factor 2π is appropriate only for the explicitly named pair.
         // A decay constant 1/s is not necessarily a cycle frequency.
         // Form the per-revolution factor first (exactly 360 in degrees).
@@ -227,10 +282,11 @@ pub(crate) fn validate_value(symbol: &str, value: f64) -> Result<()> {
     // component convention only for simple named units, not e.g. signed rad/s.
     // Signal values are not parameter fields and never go through this policy.
     if x <= 0.
-        && !symbol.contains(['*', '/', '^'])
-        && ["ohm", "F", "H", "s", "Hz"]
-            .iter()
-            .any(|s| base(s) == Some(unit.dimension.0))
+        && (unit.kind == Kind::Frequency
+            || (!symbol.contains(['*', '/', '^'])
+                && ["ohm", "F", "H", "s"]
+                    .iter()
+                    .any(|s| base(s) == Some(unit.dimension.0))))
     {
         return Err(format!("{symbol} must be positive"));
     }

@@ -43,7 +43,7 @@ fn parameter(raw: &str, symbol: &str) -> Result<Parameter> {
         value,
         symbol: symbol.into(),
         unit: parsed.dimension,
-        kind: parsed.kind,
+        kind: parsed.legacy_parameter_kind(),
     })
 }
 
