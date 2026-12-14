@@ -23,6 +23,26 @@ fn escape(text: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
+impl crate::catalog::Provenance {
+    pub(crate) fn json_fields(&self) -> String {
+        let mut fields = format!(
+            r#","record":{},"review":{},"conditions":{}"#,
+            quote(&self.record),
+            quote(&self.review),
+            quote(&self.conditions)
+        );
+        if let Some((who, why)) = &self.audit {
+            let _ = write!(
+                fields,
+                r#","reviewer":{},"evidence":{}"#,
+                quote(who),
+                quote(why)
+            );
+        }
+        fields
+    }
+}
+
 pub fn json(run: &Run) -> String {
     let checks = run
         .checks
@@ -44,8 +64,13 @@ pub fn json(run: &Run) -> String {
         .bindings
         .iter()
         .map(|b| {
+            let metadata = b
+                .provenance
+                .as_ref()
+                .map(crate::catalog::Provenance::json_fields)
+                .unwrap_or_default();
             format!(
-                r#"{{"name":{},"id":{},"value":{},"unit":{},"source":{}}}"#,
+                r#"{{"name":{},"id":{},"value":{},"unit":{},"source":{}{metadata}}}"#,
                 quote(&b.name),
                 quote(&b.id),
                 b.value,
@@ -105,7 +130,13 @@ pub fn html(run: &Run, project: &str) -> String {
             p.value,
             escape(&p.unit),
             escape(&p.id),
-            escape(&p.source)
+            escape(&match &p.provenance {
+                Some(meta) => format!(
+                    "{} [{}] {} ({})",
+                    meta.record, meta.review, p.source, meta.conditions
+                ),
+                None => p.source.clone(),
+            })
         );
     }
     s.push_str("</div>");

@@ -37,15 +37,33 @@ impl Unit {
     }
 }
 
-#[derive(Debug)]
+pub(crate) fn validate_value(symbol: &str, value: f64) -> Result<()> {
+    if !value.is_finite() {
+        return Err("expected finite value".into());
+    }
+    if matches!(symbol, "ohm" | "F" | "H" | "s" | "Hz") && value <= 0.0 {
+        return Err(format!("{symbol} must be positive"));
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone)]
+pub struct Provenance {
+    pub record: String,
+    pub review: String,
+    pub conditions: String,
+    pub audit: Option<(String, String)>,
+}
+#[derive(Debug, Clone)]
 pub(crate) struct Part {
+    pub provenance: Option<Provenance>,
     pub value: f64,
     pub unit: Unit,
     pub symbol: String,
     pub source: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Catalog(pub(crate) BTreeMap<String, Part>);
 impl Catalog {
     pub fn parse(text: &str) -> Result<Self> {
@@ -68,10 +86,9 @@ impl Catalog {
             }
             let value = number(raw).map_err(|e| format!("catalog row {row}: {e}"))?;
             let unit = Unit::read(symbol).map_err(|e| format!("catalog row {row}: {e}"))?;
-            if matches!(*symbol, "ohm" | "F" | "H" | "s" | "Hz") && value <= 0.0 {
-                return Err(format!("catalog row {row}: {id} must be positive"));
-            }
+            validate_value(symbol, value).map_err(|e| format!("catalog row {row}: {id} {e}"))?;
             let part = Part {
+                provenance: None,
                 value,
                 unit,
                 symbol: symbol.to_string(),

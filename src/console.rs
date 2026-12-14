@@ -23,8 +23,30 @@ pub fn calc(args: &[OsString]) -> Result<u8> {
         return Err("calc SCRIPT.m [NEW_DIRECTORY [INPUT.csv]]".into());
     }
     let w = script(Path::new(&args[1]), args.get(3))?;
+    export(&w, args.get(2))
+}
+
+pub fn resume(args: &[OsString]) -> Result<u8> {
+    if !(2..=4).contains(&args.len()) {
+        return Err("resume FILE [SCRIPT [NEW_DIRECTORY]]".into());
+    }
+    let text = read(Path::new(&args[1]), ruat::PROJECT_LIMIT as u64)?;
+    let mut ws = if text.trim_start_matches('\u{feff}').lines().next() == Some("ruat 2") {
+        ruat::Project::parse(&text)?
+            .into_workspace()
+            .ok_or("no saved workspace in project")?
+    } else {
+        Workspace::parse(&text)?
+    };
+    if let Some(script) = args.get(2) {
+        ws.eval(&read(Path::new(script), 128 * 1024)?)?;
+    }
+    export(&ws, args.get(3))
+}
+
+fn export(w: &Workspace, output: Option<&OsString>) -> Result<u8> {
     let json = w.json();
-    if let Some(out) = args.get(2) {
+    if let Some(out) = output {
         let dir = Path::new(out);
         fs::create_dir(dir).map_err(|e| format!("new output directory: {e}"))?;
         for (i, (name, m)) in w.variables().iter().enumerate() {
@@ -32,6 +54,7 @@ pub fn calc(args: &[OsString]) -> Result<u8> {
             save(dir, &format!("{i:03}_{name}.csv"), &m.csv())?;
         }
         save(dir, "workspace.json", &json)?;
+        save(dir, "workspace.ruws", &w.encode())?;
     }
     println!("{json}");
     Ok(0)

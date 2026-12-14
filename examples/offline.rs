@@ -69,6 +69,13 @@ fn main() -> std::io::Result<()> {
     }
     let mut doc =
         fs::read_to_string("ui/workbench.html")?.replace("%%MODULE%%", &encode(&fs::read(module)?));
+    let filter = fs::read_to_string("projects/filter.ruat")?;
+    doc = doc
+        .replace(
+            "%%filter%%",
+            &ruat::report::quote(&filter).replace('<', "\\u003c"),
+        )
+        .replace("%%version%%", env!("CARGO_PKG_VERSION"));
     for name in ["fit", "solve", "signal"] {
         let src = fs::read_to_string(format!("examples/{name}.m"))?;
         doc = doc.replace(

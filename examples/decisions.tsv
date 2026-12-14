@@ -1,0 +1,3 @@
+record	decision	reviewer	evidence
+TrialRC@1	reviewed	demo-only	matches the synthetic Filter@1 fixture
+TrialSupply@1	rejected	demo-only	outside the 5 V test case

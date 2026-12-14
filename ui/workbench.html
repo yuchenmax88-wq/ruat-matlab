@@ -9,7 +9,7 @@
 body{margin:0;background:#eff3f6;color:var(--ink);font:14px/1.55 system-ui,"Microsoft Yahei",sans-serif}
 header{background:#10283c;color:white}header>div,main{width:min(1470px,96%);margin:auto}
 header>div,.row,.tools,.bar,nav,.field{display:flex;align-items:center;gap:10px}
-header>div{height:64px}.brand{letter-spacing:2px;font-size:21px;font-weight:750}.version{font:12px var(--mono);color:#bdd0df}
+header>div{height:64px}nav{flex-wrap:wrap}.brand{letter-spacing:2px;font-size:21px;font-weight:750}.version{font:12px var(--mono);color:#bdd0df}
 .logo{width:37px;height:34px}.push{margin-left:auto}header small{color:#c4d3df;border-left:1px solid #496072;padding-left:18px;font-size:14px;margin-left:6px}
 #local{font-size:13px;color:#d0e7e4}#local:before{content:"";display:inline-block;margin-right:8px;height:7px;width:7px;background:#51dcaf;border-radius:50%}
 button,select{font:inherit;color:var(--ink);cursor:pointer;padding:7px 12px;background:white;border-radius:6px;border:1px solid #cad7e0;white-space:nowrap;transition:background .15s}button:hover,select:hover{background:#f1f6fa}button:disabled{opacity:.5;cursor:default}
@@ -44,10 +44,10 @@ dialog{border:1px solid #c7d6df;border-radius:12px;color:var(--ink);width:min(65
 @media(max-width:600px){header>div{height:54px;gap:7px}header small,.shortcut{display:none}.run{margin-left:auto}nav{flex-wrap:wrap}.tools{margin:12px 0}nav{width:100%}nav button{flex:1;padding:6px;font-size:13px}.row{gap:6px}button,select{font-size:13px;padding:6px 9px}.metrics{padding:9px}.metrics>div+div{padding-left:8px}.metrics>div{padding-right:6px}.bar{padding:10px 12px;gap:8px}.grid{gap:10px}td,th{padding:7px 10px}pre{width:33px}#hint{padding:11px 12px}#file{font-size:13px}.logo{width:30px}.brand{font-size:18px}canvas{height:258px}}
 </style></head>
 <body>
-<header><div><svg viewBox="0 0 40 36" class="logo" aria-hidden="true"><path d="M1 20h6l6-15 9 26 6-17 4 6h7" fill="none" stroke="#62e3c2" stroke-width="3.5" stroke-linejoin="round"/></svg><span class="brand">RUAT</span><span class="version">v0.2</span><small>科学计算工作区</small><span id="local" class="push">本地运行 · Rust</span></div></header>
+<header><div><svg viewBox="0 0 40 36" class="logo" aria-hidden="true"><path d="M1 20h6l6-15 9 26 6-17 4 6h7" fill="none" stroke="#62e3c2" stroke-width="3.5" stroke-linejoin="round"/></svg><span class="brand">RUAT</span><span class="version">v%%version%%</span><small>科学计算工作区</small><span id="local" class="push">本地运行 · Rust</span></div></header>
 <main><div class="tools">
-<nav><button data-preset="fit">电阻拟合</button><button data-preset="signal">衰减振荡</button><button data-preset="solve">线性方程</button></nav>
-<div class="row"><button id="load">导入 CSV</button><input id="csv" type="file" accept=".csv,text/csv" hidden><button id="save">保存脚本</button><button id="help">使用说明</button></div>
+<nav><button data-preset="filter">RC 工程</button><button data-preset="fit">电阻拟合</button><button data-preset="signal">衰减振荡</button><button data-preset="solve">线性方程</button></nav>
+<div class="row"><button id="open">打开工程 / 工作区</button><input type="file" id="native" accept=".ruat,.ruws" hidden><button id="load">导入 CSV</button><input id="csv" type="file" accept=".csv,text/csv" hidden><button id="save">保存脚本</button><button id="help">使用说明</button></div>
 </div>
 <div class="grid">
 <div class="left">
@@ -56,7 +56,7 @@ dialog{border:1px solid #c7d6df;border-radius:12px;color:var(--ink);width:min(65
 <div class="editor"><pre id="lines" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="计算脚本"></textarea></div>
 <div class="status" id="status"><span id="message" role="status">正在加载计算内核</span><button class="link push" id="reset">恢复示例</button></div>
 </section>
-<section class="vars"><div class="bar"><b>工作区</b><small id="count"></small><button class="link push" id="export">导出 JSON</button></div><div class="table">
+<section class="vars"><div class="bar"><b>工作区</b><small id="count"></small><button id="snapshot" disabled class="link push" title="包含变量和命令历史">保存工作区</button><button class="link" id="saveProject" hidden>另存工程</button><button class="link" id="export" disabled>导出 JSON</button></div><div class="table">
 <table><thead><tr><th>变量</th><th>维度</th><th>值 / 首项</th><th>数据</th></tr></thead><tbody id="values"></tbody></table>
 </div></section></div>
 <div class="right">
@@ -71,9 +71,10 @@ dialog{border:1px solid #c7d6df;border-radius:12px;color:var(--ink);width:min(65
 <script>
 'use strict';
 const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
-const examples={fit:%%fit%%,signal:%%signal%%,solve:%%solve%%};
+const filterProject=%%filter%%;
+const examples={filter:'% 电阻和电容来自工程工作区\n% 每行对应一个电阻，每列对应一个电容\n% 计算各组合的时间常数（毫秒）\ntau_ms = tau * 1000;\n',fit:%%fit%%,signal:%%signal%%,solve:%%solve%%};
 const drafts={...examples}, engineBytes=Uint8Array.from(atob('%%MODULE%%'),c=>c.charCodeAt(0));
-let engine,preset='fit',fileData='',result=null,views=[],curve=null;
+let engine,preset='filter',fileData='',opened='',filename='',result=null,views=[],curve=null;
 const fmt=n=>Number(n.toPrecision(7)).toString();
 function compute(text,csv){
  const payload=new TextEncoder().encode(text+'\0'+csv);
@@ -92,12 +93,14 @@ function updateLines(){
 function markDirty(){
  drafts[preset]=$('source').value;updateLines();
  notify('脚本已修改，请重新运行',true);
- $('wave').disabled=$('export').disabled=true;
+ $('wave').disabled=$('export').disabled=$('snapshot').disabled=$('saveProject').disabled=true;
  $('values').replaceChildren();$('count').textContent='';$('checks').replaceChildren();
  $('metrics').replaceChildren();$('hint').textContent='等待计算';$('view').replaceChildren();curve=null;result=null;draw();
 }
 function choose(key){
- preset=key;$('source').value=drafts[key];$('source').scrollTop=0;$('file').textContent=key+'.m';
+ preset=key;$('source').value=drafts[key];$('source').scrollTop=0;$('file').textContent=key==='native'?filename:key==='filter'?'filter.ruat':key+'.m';
+ $('source').placeholder=key==='native'?'输入新表达式继续计算。每次运行均从打开时的变量开始。':'';
+ $('reset').textContent=key==='native'?'恢复原文件':'恢复示例';
  document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.preset===key));
  updateLines();execute();
 }
@@ -123,8 +126,9 @@ function showVars(vars){
 }
 function showChecks(s){
  const root=$('checks');root.replaceChildren();if(!s)return;
- const b=document.createElement('b');b.textContent='RC 基准检查　'+s.checks.filter(c=>c.pass).length+' / '+s.checks.length;
- b.className=s.status==='pass'?'ok':'fail';root.append(b);
+ const b=document.createElement('b');b.textContent=s.checks.length?'工程检查　'+s.checks.filter(c=>c.pass).length+' / '+s.checks.length:'未验证 · 工程没有参考点';
+ b.className=s.status==='pass'?'ok':s.status==='fail'?'fail':'';root.append(b);
+ if(!s.checks.length)return;
  const table=document.createElement('table');
  table.innerHTML='<tr><th>信号</th><th>时间 / ms</th><th>计算值</th><th>参考值</th><th>结果</th></tr>';
  for(const c of s.checks){
@@ -139,19 +143,31 @@ function execute(){
  const last=$('view').value;
  try{
    const src=$('source').value;
-   if(src.includes('\0')||fileData.includes('\0'))throw Error('不支持二进制数据');
-   const r=compute(src,preset==='input'?fileData:'');result=r;
+   const input=preset==='input'?fileData:preset==='native'?opened:preset==='filter'?filterProject:'';
+   if(src.includes('\0')||input.includes('\0'))throw Error('不支持二进制数据');
+   const r=compute(src,input);result=r;
    const vars=r.workspace.variables;
    showVars(vars);showChecks(r.simulation);
    views=[];
    const add=(label,x,y,unitX,unitY,stats,hint)=>views.push({label,x,y,unitX,unitY,stats,hint});
    if(r.simulation){
      const a=r.waveform.trim().split('\n').slice(1).map(row=>row.split(',').map(Number));
+     if(r.project){
+       const headings=r.waveform.split('\n',1)[0].split(',');
+       const x=a.map(v=>v[0]*1e3);
+       const hint='锁定参数 · '+r.simulation.parameters.map(p=>p.id+' = '+fmt(p.value)+' '+p.unit+' ('+p.record+' / '+p.review+')').join('，')+'。工作区脚本不会修改仿真参数。';
+       for(let i=1;i<headings.length;i++){
+         const sep=headings[i].lastIndexOf('_'),name=headings[i].slice(0,sep),unit=headings[i].slice(sep+1);
+         const y=a.map(v=>v[i]);
+         add(name+' / '+unit,x,y,'时间 / ms',name+' / '+unit,[['采样点',x.length],['时长',fmt(x.at(-1))+' ms'],['末值',fmt(y.at(-1))+' '+unit]],hint);
+       }
+     }else{
      const R=vars.Rfit.data[0],x=a.map(v=>v[0]*1e3);
      const stats=[['拟合电阻',fmt(R)+' Ω'],['时间常数',fmt(R/1000)+' ms'],['末端电压',fmt(a.at(-1)[1])+' V']];
      const hint='5 V 阶跃与 1 μF 电容。变量 Rfit 以 Ω 为单位传入仿真。改变数据后，检查点仍以原来的 1 kΩ 电路为基准。';
      add('电容电压',x,a.map(v=>v[1]),'时间 / ms','电压 / V',stats,hint);
      add('回路电流',x,a.map(v=>v[2]*1e3),'时间 / ms','电流 / mA',stats,hint);
+     }
    }
    if(vars.t&&vars.y&&vars.t.data.length===vars.y.data.length){
      add('时域波形',vars.t.data,vars.y.data,'时间 / s','幅值',[['采样点',vars.t.data.length],['时长',fmt(vars.t.data.at(-1)-vars.t.data[0])+' s'],['均方值',vars.energy?fmt(vars.energy.data[0]):'—']],'修改频率或衰减系数后点击运行。指针移到曲线上可查看采样值。');
@@ -164,13 +180,14 @@ function execute(){
    }
    $('view').replaceChildren(...views.map(v=>new Option(v.label,v.label)));
    if(views.some(v=>v.label===last))$('view').value=last;
-   $('wave').hidden=!r.waveform;$('wave').disabled=$('export').disabled=false;
-   notify(r.simulation?'拟合与仿真已完成 · 501 个采样点':'计算完成 · '+Object.keys(vars).length+' 个变量');
+   $('wave').hidden=!r.waveform;$('saveProject').hidden=!r.project;
+   $('wave').disabled=$('export').disabled=$('snapshot').disabled=$('saveProject').disabled=false;
+   notify(r.simulation?'仿真完成 · '+r.simulation.samples+' 个采样点':'计算完成 · '+Object.keys(vars).length+' 个变量');
    selectView();
  }catch(e){markDirty();notify(e.message,true)}
 }
 function selectView(){
- curve=views[$('view').selectedIndex];if(!curve)return;
+ curve=views[$('view').selectedIndex];if(!curve){$('metrics').replaceChildren();$('hint').textContent='当前工作区为空';draw();return;}
  $('metrics').replaceChildren();
  for(const [k,v] of curve.stats){
    const div=document.createElement('div'),name=document.createElement('small'),value=document.createElement('strong');
@@ -217,20 +234,40 @@ $('source').oninput=markDirty;$('source').onscroll=updateLines;
 $('source').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();execute()}};
 $('view').onchange=selectView;$('run').onclick=execute;
 $('save').onclick=()=>download(preset+'.m',$('source').value);
-$('export').onclick=()=>download('workspace.json',JSON.stringify(result,null,2));
+$('export').onclick=()=>{
+ const {workspace,simulation,waveform}=result;
+ download('workspace.json',JSON.stringify({workspace,simulation,waveform},null,2));
+};
+$('snapshot').onclick=()=>download('workspace.ruws',result.snapshot);
+$('saveProject').onclick=()=>download('project.ruat',result.project);
+$('open').onclick=()=>$('native').click();
+$('native').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;e.target.value='';
+ if(!f.size||f.size>8*1024*1024){notify('请选择不超过 8 MiB 的工程或工作区',true);return}
+ try{
+   const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());
+   if(!/^(ruat 2|ruat-workspace 1)(\r?\n|$)/.test(text))throw Error('仅支持 ruat 2 工程或 .ruws 工作区。请先用 pack 打包旧模型。');
+   opened=text;filename=f.name;
+   examples.native=drafts.native='';
+   if(!$('nativeTab')){
+     const b=button('本地文件',()=>choose('native'));b.id='nativeTab';b.className='';b.dataset.preset='native';document.querySelector('nav').append(b);
+   }
+   choose('native');
+ }catch(error){notify(error.message,true)}
+};
 $('wave').onclick=()=>download('waveforms.csv',result.waveform);
 $('close').onclick=()=>$('popup').close();
 $('reset').onclick=()=>{drafts[preset]=examples[preset];choose(preset)};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>choose(b.dataset.preset));
 $('help').onclick=()=>popup('使用说明',[
-'修改示例后点击运行，或按 Ctrl + Enter。','脚本每次从空白工作区运行。切换页签保留草稿。','导入 CSV 需无表头、仅数值，各行列数一致。','导入数据绑定为 data，可使用 data(:,1) 取第一列。','点击变量名称可查看内容，CSV 可单独下载。','','支持实数矩阵、四则、转置、点运算和左除。','函数包括 sin、cos、exp、sqrt、mean 和 linspace。','定义 Rfit 时自动代入固定的 RC 演示模型。','脚本使用 MATLAB 语法子集，数据导入与仿真绑定为 RUAT 功能。','结果不自动保存，请手动导出。'].join('\n'));
+'修改示例后点击运行，或按 Ctrl + Enter。','示例从空白工作区运行。切换页签保留草稿。','打开 .ruat 或 .ruws 后，可从文件中保存的变量继续计算。','保存工作区和另存工程均包含命令历史，分享前请检查。','导入 CSV 需无表头、仅数值，各行列数一致。','导入数据绑定为 data，可使用 data(:,1) 取第一列。','点击变量名称可查看内容，CSV 可单独下载。','','支持实数矩阵、四则、转置、点运算和左除。','函数包括 sin、cos、exp、sqrt、mean 和 linspace。','示例和 CSV 页的 Rfit 自动代入 RC 演示模型。','脚本使用 MATLAB 语法子集，数据导入与仿真绑定为 RUAT 功能。','结果不自动保存，请手动导出。'].join('\n'));
 $('load').onclick=()=>$('csv').click();
 $('csv').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;e.target.value='';
  if(f.size>4194304||!f.size){notify('请选择不超过 4 MiB 的非空数值 CSV',true);return}
- fileData=await f.text();examples.input='x = data(:,1);\nsummary = mean(data);\n';drafts.input=examples.input;
+ const csv=await f.text();if(/^ruat/.test(csv)){notify('请使用“打开工程 / 工作区”',true);return}fileData=csv;examples.input='x = data(:,1);\nsummary = mean(data);\n';drafts.input=examples.input;
  if(!$('inputTab')){const b=button('CSV',()=>choose('input'));b.id='inputTab';b.className='';b.dataset.preset='input';document.querySelector('nav').append(b)}
  choose('input');
 };
-WebAssembly.instantiate(engineBytes,{}).then(({instance})=>{engine=instance.exports;choose('fit')}).catch(e=>notify('无法启动 WebAssembly，请用新版浏览器打开下载的文件。'+e.message,true));
+WebAssembly.instantiate(engineBytes,{}).then(({instance})=>{engine=instance.exports;choose('filter')}).catch(e=>notify('无法启动 WebAssembly，请用新版浏览器打开下载的文件。'+e.message,true));
 </script></body></html>

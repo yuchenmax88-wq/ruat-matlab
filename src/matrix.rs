@@ -47,6 +47,14 @@ impl Matrix {
     pub(crate) fn fill(rows: usize, cols: usize, value: f64) -> Result<Self> {
         Self::new(rows, cols, vec![value; Self::size(rows, cols)?])
     }
+    /// Keep both dimensions even for scalars and vectors.
+    pub fn kind(&self) -> &'static str {
+        match self.dims() {
+            (1, 1) => "scalar",
+            (1, _) | (_, 1) => "vector",
+            _ => "matrix",
+        }
+    }
     pub fn dims(&self) -> (usize, usize) {
         (self.rows, self.cols)
     }

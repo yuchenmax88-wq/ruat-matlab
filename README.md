@@ -1,6 +1,24 @@
 # ruat-matlab
 
-RUAT 0.2 是用 Rust 自研的轻量科学计算与仿真工作区。标量、实矩阵、仿真和验证共用一个数值库。基础命令行仅依赖 Rust 标准库。可选的离线工作区用浏览器显示脚本、矩阵、曲线和检查结果。
+RUAT 0.3 是用 Rust 自研的轻量科学计算与仿真工作区。标量、实矩阵、仿真和验证共用一个数值库。基础命令行仅依赖 Rust 标准库。可选的离线工作区用浏览器显示脚本、矩阵、曲线和检查结果。
+
+## 复算独立工程与扫描参数
+
+[filter.ruat](projects/filter.ruat) 已包含 RC 方程、设备版本、工作区变量和三个参考点。从仓库根目录运行下列命令，依次复算基准工程、查看保存的矩阵，并组合三种电阻与两种电容。
+
+```sh
+cargo run --offline --locked --release -- project projects/filter.ruat
+cargo run --offline --locked --release -- resume projects/filter.ruat
+cargo run --offline --locked --release -- grid projects/filter.ruat Stage.R:ohm=@resistances Stage.C:F=@capacitances
+```
+
+基准模型在 5 ms 时的电容电压约为 4.96631 V，三个参考点通过。联合扫描给出六组末值，各组仍需独立的参考值才能判定精度。详见[建立工程、批量审核数据和读懂扫描结果](docs/PROJECT.md)。
+
+| 模板 | 演示设备 | 电源 | 实例参考值 |
+|---|---|---|---|
+| [RC 低通](models/rc.ruat) | Filter@1 | V5@1 | [rc.checks](validation/rc.checks) |
+| [RL 线圈](models/rl.ruat) | Coil@1 | V12@1 | [rl.checks](validation/rl.checks) |
+| [RLC 串联](models/rlc.ruat) | Resonator@1 | V5@1 | [rlc.checks](validation/rlc.checks) |
 
 ## 先试一次拟合与仿真
 
@@ -10,7 +28,7 @@ RUAT 0.2 是用 Rust 自研的轻量科学计算与仿真工作区。标量、�
 cargo run --offline --locked --release -- run data/catalog.tsv projects/rc.ruat fitted-rc --bind examples/fit.m R1k Rfit
 ```
 
-**离线图形工作区**　安装 WebAssembly 编译目标后，运行构建命令并用浏览器打开 target/RUAT.html。这个独立文件包含 Rust 计算内核和自研界面。无需本地服务器，可编辑和运行脚本，导入 CSV，查看变量，下载波形和 JSON。
+**离线图形工作区**　安装 WebAssembly 编译目标后，运行构建命令并用浏览器打开 target/RUAT.html。这个独立文件包含 Rust 计算内核和自研界面。打开后默认显示 RC 工程。可离线打开和另存工程、恢复工作区、编辑脚本、导入 CSV、查看变量和下载波形。批量审核、模型打包和联合扫描通过 CLI 使用。
 
 ```sh
 rustup target add wasm32-unknown-unknown
@@ -55,10 +73,10 @@ rate Vc = I / C
 - [元件表](data/catalog.tsv) 记录数值、单位和来源。演示值均为理想化参数。
 - [RC](projects/rc.ruat)、[RL](projects/rl.ruat)、[RLC](projects/rlc.ruat) 使用同一套求解器，新增同类方程无需修改 Rust 源码。
 - [工程格式与外部验证](docs/FORMAT.md) 说明如何接入自己的 AI、添加数据并区分验证失败和未验证。
-- [测试记录](docs/VALIDATION.md) 包含 16 项测试的复现方法、误差与 Windows 验证边界。
+- [测试记录](docs/VALIDATION.md) 包含 Windows 本机验收方法、误差与适用范围。
 
 ## 研究与路线
 
 [工程调研](docs/RESEARCH.md) · [分阶段计划](docs/ROADMAP.md) · [MIT 许可证](LICENSE)
 
-阶段 0 已完成调研，阶段 1 已完成最小仿真链路，阶段 2 已完成基础数学工作区。下一阶段聚焦模型库、数据来源、版本锁定与参数扫描。
+阶段 0 已完成调研，阶段 1 已完成最小仿真链路，阶段 2 已完成基础数学工作区。阶段 3 增加设备模型、数据审核、工程快照与联合扫描。下一阶段计划研究信号流与控制。

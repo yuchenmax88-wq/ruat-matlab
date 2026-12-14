@@ -1,0 +1,11 @@
+ruat 1
+# Series RC step response. Bind Supply and Stage.
+step 1e-5 500
+use Vin Supply
+use R Stage.R
+use C Stage.C
+state Vc 0 V
+let I = (Vin - Vc) / R
+rate Vc = I / C
+trace Vc V
+trace I A

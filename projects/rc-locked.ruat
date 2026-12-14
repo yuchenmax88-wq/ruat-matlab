@@ -1,0 +1,24 @@
+ruat 2
+C1u=C1u@1
+R1k=R1k@1
+V5=V5@1
+[database]
+id	revision	value	unit	review	source	conditions
+C1u	1	1e-6	F	demo	ideal-demo-v1	ideal linear model
+R1k	1	1000	ohm	demo	ideal-demo-v1	ideal linear model
+V5	1	5	V	demo	ideal-demo-v1	ideal linear model
+[model]
+ruat 1
+# Series RC driven from zero by a 5 V step
+step 1e-5 500
+use Vin V5
+use R R1k
+use C C1u
+state Vc 0 V
+let I = (Vin - Vc) / R
+rate Vc = I / C
+trace Vc V
+trace I A
+check I 0 0.005 1e-13
+check Vc 100 3.1606027941427883 1e-8
+check Vc 500 4.966310265004573 1e-8

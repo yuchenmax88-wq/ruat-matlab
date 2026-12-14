@@ -1,6 +1,7 @@
 //! Small numeric script subset. No shell, network, filesystem, dynamic code or user functions.
 use crate::{Catalog, Matrix, Result, identifier, matrix::LIMIT, number, report::quote};
 use std::collections::BTreeMap;
+mod snapshot;
 
 #[derive(Default, Clone, Debug)]
 pub struct Workspace {
@@ -22,6 +23,9 @@ impl Workspace {
     pub fn insert(&mut self, key: &str, val: Matrix) -> Result<()> {
         if !identifier(key) {
             return Err(format!("invalid name {key}"));
+        }
+        if val.values().iter().any(|v| !v.is_finite()) {
+            return Err("non-finite workspace value".into());
         }
         let used: usize = self
             .vars
@@ -113,9 +117,7 @@ impl Workspace {
         let item =
             db.0.get_mut(id)
                 .ok_or_else(|| format!("unknown catalog ID {id}"))?;
-        if matches!(item.symbol.as_str(), "ohm" | "F" | "H" | "s" | "Hz") && x <= 0.0 {
-            return Err(format!("{id} must be positive"));
-        }
+        crate::catalog::validate_value(&item.symbol, x).map_err(|e| format!("{id} {e}"))?;
         item.value = x;
         item.source = format!("workspace/{name}");
         Ok(())
@@ -133,8 +135,9 @@ impl Workspace {
                     .join(",");
                 let (rows, cols) = m.dims();
                 format!(
-                    r#"{}:{{"rows":{rows},"cols":{cols},"data":[{data}]}}"#,
-                    quote(key)
+                    r#"{}:{{"rows":{rows},"cols":{cols},"data":[{data}],"kind":"{}"}}"#,
+                    quote(key),
+                    m.kind()
                 )
             })
             .collect::<Vec<_>>()

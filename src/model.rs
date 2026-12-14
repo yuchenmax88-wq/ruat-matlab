@@ -26,6 +26,8 @@ pub(crate) struct Expected {
 }
 #[derive(Debug, Clone)]
 pub struct Binding {
+    pub(crate) index: usize,
+    pub provenance: Option<crate::catalog::Provenance>,
     pub name: String,
     pub id: String,
     pub value: f64,
@@ -111,8 +113,11 @@ impl Model {
                 let part =
                     db.0.get(*id)
                         .ok_or_else(|| format!("no catalog entry {id}"))?;
-                bind(names, name, self.program.push(part.value, part.unit))?;
+                let input = self.program.push(part.value, part.unit);
+                bind(names, name, input)?;
                 self.bindings.push(Binding {
+                    index: input.index,
+                    provenance: part.provenance.clone(),
                     name: name.to_string(),
                     id: id.to_string(),
                     value: part.value,

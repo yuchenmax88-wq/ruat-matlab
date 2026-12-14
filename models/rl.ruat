@@ -1,0 +1,11 @@
+ruat 1
+# Series RL step response. Bind Supply and Stage.
+step 5e-5 500
+use Vin Supply
+use R Stage.R
+use L Stage.L
+state I 0 A
+let VL = Vin - I * R
+rate I = VL / L
+trace I A
+trace VL V

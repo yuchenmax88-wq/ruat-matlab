@@ -1,0 +1,14 @@
+ruat 1
+# Series RLC step response. Bind Supply and Stage.
+step 1e-5 3000
+use Vin Supply
+use R Stage.R
+use L Stage.L
+use C Stage.C
+state Vc 0 V
+state I 0 A
+let VL = Vin - R * I - Vc
+rate I = VL / L
+rate Vc = I / C
+trace Vc V
+trace I A

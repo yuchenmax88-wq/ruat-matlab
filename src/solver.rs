@@ -47,8 +47,6 @@ impl Model {
             return Err("empty model".into());
         }
         let mut v = self.program.initial.clone();
-        let mut base: Vec<_> = self.states.iter().map(|s| v[s.index]).collect();
-        let mut slopes = vec![[0.; 4]; base.len()];
         let mut traces: Vec<_> = self
             .traces
             .iter()
@@ -58,42 +56,11 @@ impl Model {
                 values: Vec::with_capacity(self.steps + 1),
             })
             .collect();
-        for sample in 0..=self.steps {
-            let time = sample as f64 * self.dt;
-            for (k, offset) in [0., 0.5, 0.5, 1.].into_iter().enumerate() {
-                v[0] = time + offset * self.dt;
-                for (i, st) in self.states.iter().enumerate() {
-                    let x = if k == 0 {
-                        base[i]
-                    } else {
-                        base[i] + self.dt * offset * slopes[i][k - 1]
-                    };
-                    if !x.is_finite() {
-                        return Err(format!("non-finite {} near step {sample}", st.name));
-                    }
-                    v[st.index] = x;
-                }
-                self.program
-                    .evaluate(&mut v)
-                    .map_err(|e| format!("step {sample}, stage {}: {e}", k + 1))?;
-                if k == 0 {
-                    for (tr, obs) in traces.iter_mut().zip(&self.traces) {
-                        tr.values.push(v[obs.index])
-                    }
-                    if sample == self.steps {
-                        break;
-                    }
-                }
-                for (i, st) in self.states.iter().enumerate() {
-                    slopes[i][k] = v[st.rate.ok_or("missing derivative")?];
-                }
+        self.integrate(&mut v, |values| {
+            for (tr, obs) in traces.iter_mut().zip(&self.traces) {
+                tr.values.push(values[obs.index]);
             }
-            if sample != self.steps {
-                for (x, &[a, b, c, d]) in base.iter_mut().zip(&slopes) {
-                    *x += self.dt * ((a + d) / 6. + (b + c) / 3.);
-                }
-            }
-        }
+        })?;
         let checks = self
             .targets
             .iter()
@@ -115,5 +82,47 @@ impl Model {
             traces,
             checks,
         })
+    }
+
+    /// Shared RK4 loop. Parameter grids only read the terminal state from v.
+    pub(crate) fn integrate(&self, v: &mut [f64], mut observe: impl FnMut(&[f64])) -> Result<()> {
+        let mut base: Vec<_> = self.states.iter().map(|s| v[s.index]).collect();
+        let mut slopes = vec![[0.; 4]; base.len()];
+        for sample in 0..=self.steps {
+            let time = sample as f64 * self.dt;
+            for (k, offset) in [0., 0.5, 0.5, 1.].into_iter().enumerate() {
+                v[0] = time + offset * self.dt;
+                for (i, st) in self.states.iter().enumerate() {
+                    let x = if k == 0 {
+                        base[i]
+                    } else {
+                        base[i] + self.dt * offset * slopes[i][k - 1]
+                    };
+                    if !x.is_finite() {
+                        return Err(format!("non-finite {} near step {sample}", st.name));
+                    }
+                    v[st.index] = x;
+                }
+                self.program
+                    .evaluate(v)
+                    .map_err(|e| format!("step {sample}, stage {}: {e}", k + 1))?;
+                if k == 0 {
+                    observe(v);
+                    if sample == self.steps {
+                        break;
+                    }
+                }
+                for (i, st) in self.states.iter().enumerate() {
+                    slopes[i][k] = v[st.rate.ok_or("missing derivative")?];
+                }
+            }
+            if sample != self.steps {
+                for (x, &[a, b, c, d]) in base.iter_mut().zip(&slopes) {
+                    *x += self.dt * ((a + d) / 6. + (b + c) / 3.);
+                }
+            }
+        }
+
+        Ok(())
     }
 }

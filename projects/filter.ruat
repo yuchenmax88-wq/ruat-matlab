@@ -1,0 +1,29 @@
+ruat 2
+Stage=Filter@1
+Supply=V5@1
+[database]
+id	revision	value	unit	review	source	conditions
+Filter	1	R=1000:ohm;C=1e-6:F	device	demo	ideal-demo-v1	series RC, linear
+V5	1	5	V	demo	ideal-demo-v1	ideal linear model
+[workspace]
+ruat-workspace 1
+var	capacitances	1	2	1e-6,2e-6
+var	resistances	1	3	500.0,1000.0,2000.0
+var	tau	3	2	0.0005,0.001,0.001,0.002,0.002,0.004
+history	% RC parameter grid, SI units\nresistances = [500 1000 2000];\ncapacitances = [1e-6 2e-6];\ntau = resistances' * capacitances;
+[model]
+ruat 1
+# Series RC step response. Bind Supply and Stage.
+step 1e-5 500
+use Vin Supply
+use R Stage.R
+use C Stage.C
+state Vc 0 V
+let I = (Vin - Vc) / R
+rate Vc = I / C
+trace Vc V
+trace I A
+
+check I 0 0.005 1e-13
+check Vc 100 3.1606027941427883 1e-8
+check Vc 500 4.966310265004573 1e-8

@@ -1,8 +1,12 @@
 //! RUAT. The engine has no file, network, or user interface dependencies.
 mod catalog;
+mod database;
 mod expression;
 mod matrix;
 mod model;
+mod project;
+pub use database::{DATABASE_LIMIT, Database};
+pub use project::{Axis, GridCase, PROJECT_LIMIT, Project};
 mod workspace;
 pub use matrix::Matrix;
 pub use workspace::Workspace;

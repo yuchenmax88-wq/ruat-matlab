@@ -1,0 +1,14 @@
+id	revision	value	unit	review	source	conditions
+R1k	1	1000	ohm	demo	ideal-demo-v1	ideal linear model
+R10	1	10	ohm	demo	ideal-demo-v1	ideal linear model
+R4	1	4	ohm	demo	ideal-demo-v1	ideal linear model
+C1u	1	1e-6	F	demo	ideal-demo-v1	ideal linear model
+C100u	1	1e-4	F	demo	ideal-demo-v1	ideal linear model
+L50m	1	0.05	H	demo	ideal-demo-v1	ideal linear model
+L10m	1	0.01	H	demo	ideal-demo-v1	ideal linear model
+V5	1	5	V	demo	ideal-demo-v1	ideal linear model
+V12	1	12	V	demo	ideal-demo-v1	ideal linear model
+Filter	1	R=1000:ohm;C=1e-6:F	device	demo	ideal-demo-v1	series RC, linear
+Filter	2	R=2000:ohm;C=1e-6:F	device	demo	ideal-demo-v2	series RC, linear
+Coil	1	R=10:ohm;L=0.05:H	device	demo	ideal-demo-v1	series RL, linear
+Resonator	1	R=4:ohm;L=0.01:H;C=1e-4:F	device	demo	ideal-demo-v1	series RLC, linear

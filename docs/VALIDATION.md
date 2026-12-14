@@ -1,3 +1,27 @@
+# RUAT 0.3 验收记录
+
+2026-12-14，Windows x64，Rust 1.100.1 stable GNU。CLI 只依赖 Rust 标准库，发布构建 524800 字节。内嵌 WebAssembly 的单文件离线工作区约 320 KiB。不同工具链及换行设置可能影响文件大小。
+
+```sh
+cargo fmt --check
+cargo clippy --offline --locked --all-targets -- -D warnings
+cargo test --locked --offline
+cargo build --locked --offline --release
+cargo run --offline --locked --example offline
+node validation/offline.mjs
+```
+
+离线页面构建前需安装 wasm32-unknown-unknown 目标。最后一项使用 Node.js 读取生成页面内的真实 WebAssembly 模块并执行，无 npm 依赖。普通运行不需要 Node.js。
+
+- 44 项 Rust 测试包括 29 项原有回归测试和 15 项工程测试。覆盖批量验证、审核状态、模型绑定、快照移机复算、工作区恢复、参数扫描、异常输入和拒绝覆盖。
+- RC、RL、RLC 模板绑定到设备库后，三个完整波形 CSV 与原版外置参数表计算结果逐字节一致。旧模型测试继续逐点对照解析解。
+- [内置 RC 工程](../projects/filter.ruat) 在 5 ms 输出 4.966310264990419 V。按[联合扫描示例](PROJECT.md)遍历六个工况，末端电压相对解析解的最大绝对误差约 1.42 × 10⁻¹¹ V。
+- 离线页面测试包含 CSV、拟合、工程与独立工作区的读写往返、历史不重放和错误报告。浏览器人工界面检查覆盖内置 RC 工程、波形、三个参考点及时间常数矩阵。
+
+本轮只核对理想元件算例和合成数据。未进行实物设备验证或与 MATLAB 的直接性能比较。
+
+---
+
 # 第一阶段测试记录
 
 2026-12-14，Rust stable 1.100.1，Linux x86_64。离线构建，无第三方 Cargo 依赖。该记录只对应仓库内的第一阶段实现。仿真数据来自理想模型，未使用实物采样。
