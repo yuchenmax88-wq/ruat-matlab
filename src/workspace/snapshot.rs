@@ -1,5 +1,5 @@
 //! Data-only snapshots. History is never evaluated while loading.
-use super::{LIMIT, Matrix, Result, Workspace, number};
+use super::{LIMIT, Matrix, Numeric, Result, Workspace, number};
 use std::fmt::Write;
 
 fn unescape(raw: &str) -> Result<String> {
@@ -23,16 +23,31 @@ fn unescape(raw: &str) -> Result<String> {
 impl Workspace {
     pub const FILE_LIMIT: usize = 6 * 1024 * 1024;
 
+    pub(super) fn has_complex(&self) -> bool {
+        self.variables().values().any(|m| m.imaginary().is_some())
+    }
     pub fn encode(&self) -> String {
-        let mut out = String::from("ruat-workspace 1\n");
+        let mut out = String::from(if self.has_complex() {
+            "ruat-workspace 2\n"
+        } else {
+            "ruat-workspace 1\n"
+        });
         for (name, m) in self.variables() {
             let (r, c) = m.dims();
-            let _ = write!(out, "var\t{name}\t{r}\t{c}\t");
-            for (i, x) in m.values().iter().enumerate() {
-                if i != 0 {
-                    out.push(',')
+            let kind = if m.imaginary().is_some() {
+                "complex"
+            } else {
+                "var"
+            };
+            let _ = write!(out, "{kind}\t{name}\t{r}\t{c}");
+            for part in std::iter::once(m.real()).chain(m.imaginary()) {
+                out.push('\t');
+                for (i, x) in part.values().iter().enumerate() {
+                    if i != 0 {
+                        out.push(',')
+                    }
+                    let _ = write!(out, "{x:?}");
                 }
-                let _ = write!(out, "{x:?}");
             }
             out.push('\n');
         }
@@ -54,9 +69,11 @@ impl Workspace {
             return Err("workspace file too large".into());
         }
         let mut lines = text.trim_start_matches('\u{feff}').lines();
-        if lines.next() != Some("ruat-workspace 1") {
-            return Err("expected ruat-workspace 1".into());
-        }
+        let complex = match lines.next() {
+            Some("ruat-workspace 1") => false,
+            Some("ruat-workspace 2") => true,
+            _ => return Err("unsupported workspace version".into()),
+        };
         let mut ws = Self::default();
         let mut bytes = 0;
         for (i, line) in lines.enumerate() {
@@ -68,15 +85,15 @@ impl Workspace {
                 }
                 ws.history.push(script);
             } else {
-                ws.read_variable(line)
+                ws.read_variable(line, complex)
                     .map_err(|err| format!("workspace row {}: {err}", i + 2))?;
             }
         }
         Ok(ws)
     }
-    fn read_variable(&mut self, line: &str) -> Result<()> {
-        let fields: Vec<_> = line.splitn(5, '\t').collect();
-        let ["var", name, rows, cols, raw] = fields.as_slice() else {
+    fn read_variable(&mut self, line: &str, complex: bool) -> Result<()> {
+        let fields: Vec<_> = line.splitn(6, '\t').collect();
+        let [kind, name, rows, cols, raw, tail @ ..] = fields.as_slice() else {
             return Err("expected variable or history".into());
         };
         if self.vars.contains_key(*name) {
@@ -88,11 +105,22 @@ impl Workspace {
             .checked_mul(cols)
             .filter(|n| (1..=LIMIT).contains(n))
             .ok_or("invalid shape")?;
-        let values = raw
-            .split(',')
-            .take(n + 1)
-            .map(number)
-            .collect::<Result<Vec<_>>>()?;
-        self.insert(name, Matrix::new(rows, cols, values)?)
+        let parse = |s: &str| {
+            Matrix::new(
+                rows,
+                cols,
+                s.split(',')
+                    .take(n + 1)
+                    .map(number)
+                    .collect::<Result<Vec<_>>>()?,
+            )
+        };
+        match (*kind, tail) {
+            ("var", []) => self.insert(name, parse(raw)?),
+            ("complex", [im]) if complex => {
+                self.insert_numeric(name, Numeric::complex(parse(raw)?, parse(im)?)?)
+            }
+            _ => Err("invalid variable type or columns".into()),
+        }
     }
 }

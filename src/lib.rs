@@ -1,8 +1,19 @@
 //! RUAT. The engine has no file, network, or user interface dependencies.
+mod array;
 mod catalog;
+pub mod limits;
+mod signal;
+mod sparse;
+pub use sparse::{CgResult, CsrMatrix};
+pub mod validation;
+pub use signal::{Interpolation, Signal, Waveforms};
+pub mod units;
+pub use units::{Dimension, Unit};
 mod database;
 mod expression;
 mod matrix;
+mod numeric;
+pub use numeric::{Complex64, Numeric};
 mod model;
 mod project;
 pub use database::{DATABASE_LIMIT, Database};

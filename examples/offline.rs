@@ -76,7 +76,7 @@ fn main() -> std::io::Result<()> {
             &ruat::report::quote(&filter).replace('<', "\\u003c"),
         )
         .replace("%%version%%", env!("CARGO_PKG_VERSION"));
-    for name in ["fit", "solve", "signal"] {
+    for name in ["fit", "solve", "signal", "frequency", "sparse"] {
         let src = fs::read_to_string(format!("examples/{name}.m"))?;
         doc = doc.replace(
             &format!("%%{name}%%"),

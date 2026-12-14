@@ -1,5 +1,8 @@
 //! Arithmetic is compiled once. Only numeric slots are accessed in the time loop.
-use crate::{Result, catalog::Unit, number};
+use crate::{
+    Result, number,
+    units::{Dimension as Unit, ONE},
+};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
@@ -105,14 +108,14 @@ impl Reader<'_> {
             b'-' => {
                 self.s = &self.s[1..];
                 let arg = self.expr(3, depth + 1)?;
-                let minus = self.p.push(-1., Unit([0; 3]));
+                let minus = self.p.push(-1., ONE);
                 self.binary(minus, b'*', arg)?
             }
             b'0'..=b'9' | b'.' => {
                 let (raw, rest) = crate::number_prefix(self.s);
                 let n = number(raw)?;
                 self.s = rest;
-                self.p.push(n, Unit([0; 3]))
+                self.p.push(n, ONE)
             }
             b'a'..=b'z' | b'A'..=b'Z' => {
                 let len = self

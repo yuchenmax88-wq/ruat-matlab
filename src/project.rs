@@ -138,6 +138,7 @@ impl Project {
         let model = &self.compiled;
         let mut seen = BTreeSet::new();
         let mut indices = Vec::new();
+        let mut canonical = Vec::new();
         let mut count = 1usize;
         for axis in axes {
             if !seen.insert(axis.slot) {
@@ -148,12 +149,13 @@ impl Project {
                 return Err("expected a vector of 1..64 values".into());
             }
             count *= r.max(c);
-            if count > 4096 {
+            if count > crate::limits::GRID_CASES {
                 return Err("grid exceeds 4096 combinations".into());
             }
             let mut slots = Vec::new();
+            let u = crate::Unit::parse(axis.unit)?;
             for item in model.bindings.iter().filter(|p| p.id == axis.slot) {
-                if axis.unit != item.unit {
+                if u.dimension != crate::Unit::parse(&item.unit)?.dimension {
                     return Err(format!("unit mismatch for {}", axis.slot));
                 }
                 slots.push(item.index);
@@ -162,13 +164,20 @@ impl Project {
                 return Err(format!("unknown slot {}", axis.slot));
             }
             for &value in axis.values.values() {
-                crate::catalog::validate_value(axis.unit, value)
+                crate::units::validate_value(axis.unit, value)
                     .map_err(|e| format!("{}: {e}", axis.slot))?;
             }
+            canonical.push(
+                axis.values
+                    .values()
+                    .iter()
+                    .map(|&x| u.to_si(x))
+                    .collect::<Result<Vec<_>>>()?,
+            );
             indices.push(slots);
         }
         let work = (model.program.initial.len() + 1) * model.steps;
-        if work > 60_000_000 / count {
+        if work > crate::limits::GRID_WORK / count {
             return Err("sweep work limit".into());
         }
         let mut cases = Vec::with_capacity(count);
@@ -179,20 +188,27 @@ impl Project {
             let mut remaining = i;
             for j in (0..axes.len()).rev() {
                 let values = axes[j].values.values();
-                inputs[j] = values[remaining % values.len()];
+                let k = remaining % values.len();
+                inputs[j] = values[k];
                 remaining /= values.len();
                 for &slot in &indices[j] {
-                    state[slot] = inputs[j]
+                    state[slot] = canonical[j][k]
                 }
             }
             model
-                .integrate(&mut state, |_| {})
+                .integrate(&mut state, |_| Ok(()))
                 .map_err(|e| format!("case {}: {e}", i + 1))?;
             let outputs = model
                 .traces
                 .iter()
-                .map(|o| (o.name.clone(), o.unit.clone(), state[o.index]))
-                .collect();
+                .map(|o| {
+                    Ok((
+                        o.name.clone(),
+                        o.unit.clone(),
+                        o.display.from_si(state[o.index])?,
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
             cases.push(GridCase { inputs, outputs });
         }
         Ok(cases)

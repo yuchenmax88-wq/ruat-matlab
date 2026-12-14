@@ -51,7 +51,10 @@ fn export(w: &Workspace, output: Option<&OsString>) -> Result<u8> {
         fs::create_dir(dir).map_err(|e| format!("new output directory: {e}"))?;
         for (i, (name, m)) in w.variables().iter().enumerate() {
             // Prefix distinguishes case-only names and avoids Windows device names.
-            save(dir, &format!("{i:03}_{name}.csv"), &m.csv())?;
+            save(dir, &format!("{i:03}_{name}.csv"), &m.real().csv())?;
+            if let Some(im) = m.imaginary() {
+                save(dir, &format!("{i:03}_{name}_imag.csv"), &im.csv())?;
+            }
         }
         save(dir, "workspace.json", &json)?;
         save(dir, "workspace.ruws", &w.encode())?;

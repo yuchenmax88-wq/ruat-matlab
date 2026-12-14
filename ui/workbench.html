@@ -46,7 +46,7 @@ dialog{border:1px solid #c7d6df;border-radius:12px;color:var(--ink);width:min(65
 <body>
 <header><div><svg viewBox="0 0 40 36" class="logo" aria-hidden="true"><path d="M1 20h6l6-15 9 26 6-17 4 6h7" fill="none" stroke="#62e3c2" stroke-width="3.5" stroke-linejoin="round"/></svg><span class="brand">RUAT</span><span class="version">v%%version%%</span><small>科学计算工作区</small><span id="local" class="push">本地运行 · Rust</span></div></header>
 <main><div class="tools">
-<nav><button data-preset="filter">RC 工程</button><button data-preset="fit">电阻拟合</button><button data-preset="signal">衰减振荡</button><button data-preset="solve">线性方程</button></nav>
+<nav><button data-preset="filter">RC 工程</button><button data-preset="fit">电阻拟合</button><button data-preset="signal">衰减振荡</button><button data-preset="solve">线性方程</button><button data-preset="frequency">RC 频响</button><button data-preset="sparse">稀疏方程</button></nav>
 <div class="row"><button id="open">打开工程 / 工作区</button><input type="file" id="native" accept=".ruat,.ruws" hidden><button id="load">导入 CSV</button><input id="csv" type="file" accept=".csv,text/csv" hidden><button id="save">保存脚本</button><button id="help">使用说明</button></div>
 </div>
 <div class="grid">
@@ -72,7 +72,7 @@ dialog{border:1px solid #c7d6df;border-radius:12px;color:var(--ink);width:min(65
 'use strict';
 const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
 const filterProject=%%filter%%;
-const examples={filter:'% 电阻和电容来自工程工作区\n% 每行对应一个电阻，每列对应一个电容\n% 计算各组合的时间常数（毫秒）\ntau_ms = tau * 1000;\n',fit:%%fit%%,signal:%%signal%%,solve:%%solve%%};
+const examples={filter:'% 电阻和电容来自工程工作区\n% 每行对应一个电阻，每列对应一个电容\n% 计算各组合的时间常数（毫秒）\ntau_ms = tau * 1000;\n',fit:%%fit%%,signal:%%signal%%,solve:%%solve%%,frequency:%%frequency%%,sparse:%%sparse%%};
 const drafts={...examples}, engineBytes=Uint8Array.from(atob('%%MODULE%%'),c=>c.charCodeAt(0));
 let engine,preset='filter',fileData='',opened='',filename='',result=null,views=[],curve=null;
 const fmt=n=>Number(n.toPrecision(7)).toString();
@@ -109,8 +109,12 @@ function download(name,content){
  a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
 }
 function popup(name,text){$('caption').textContent=name;$('detail').textContent=text;$('popup').showModal()}
-function matrixCsv(m){
- let s='';for(let i=0;i<m.rows;i++)s+=m.data.slice(i*m.cols,i*m.cols+m.cols).join(',')+'\n';return s;
+function entry(m,i,format=fmt){
+ const re=format(m.data[i]);if(!m.imag)return re;
+ const b=m.imag[i];return re+(b<0?' − ':' + ')+format(Math.abs(b))+'i';
+}
+function matrixCsv(m,values=null){
+ let s='';for(let i=0;i<m.rows;i++)s+=(values?values.slice(i*m.cols,(i+1)*m.cols):Array.from({length:m.cols},(_,j)=>entry(m,i*m.cols+j,String))).join(',')+'\n';return s;
 }
 function button(text,fn){const b=document.createElement('button');b.className='link';b.textContent=text;b.onclick=fn;return b}
 function showVars(vars){
@@ -120,8 +124,10 @@ function showVars(vars){
    const row=tbody.insertRow();
    row.insertCell().append(button(key,()=>popup(key+' · '+m.rows+' × '+m.cols,matrixCsv(m))));
    row.insertCell().textContent=m.rows+' × '+m.cols;
-   row.insertCell().textContent=fmt(m.data[0])+(m.data.length>1?' …':'');
-   row.insertCell().append(button('CSV',()=>download(key+'.csv',matrixCsv(m))));
+   row.insertCell().textContent=entry(m,0)+(m.data.length>1?' …':'');
+   const cell=row.insertCell();
+   cell.append(button(m.imag?'实部':'CSV',()=>download(key+'.csv',matrixCsv(m,m.data))));
+   if(m.imag)cell.append(' ',button('虚部',()=>download(key+'_imag.csv',matrixCsv(m,m.imag))));
  }
 }
 function showChecks(s){
@@ -169,13 +175,24 @@ function execute(){
      add('回路电流',x,a.map(v=>v[2]*1e3),'时间 / ms','电流 / mA',stats,hint);
      }
    }
-   if(vars.t&&vars.y&&vars.t.data.length===vars.y.data.length){
-     add('时域波形',vars.t.data,vars.y.data,'时间 / s','幅值',[['采样点',vars.t.data.length],['时长',fmt(vars.t.data.at(-1)-vars.t.data[0])+' s'],['均方值',vars.energy?fmt(vars.energy.data[0]):'—']],'修改频率或衰减系数后点击运行。指针移到曲线上可查看采样值。');
+   if(preset==='frequency'&&vars.omega&&!vars.omega.imag){
+     const omega=vars.omega.data;
+     for(const [key,label,unit] of [['gain','幅频响应','幅值'],['phase','相频响应','相位 / rad']]){
+       const series=vars[key];if(!series||series.imag||series.data.length!==omega.length)continue;
+       add(label,omega,series.data,'角频率 / (rad/s)',unit,[['采样点',omega.length],['起始值',fmt(series.data[0])],['末值',fmt(series.data.at(-1))]],'横轴为角频率 ω。示例在 1000 rad/s 处的幅值为 1/√2，相位为 −π/4 rad。');
+     }
+   }
+   if(vars.t&&vars.y&&!vars.t.imag&&!vars.y.imag&&vars.t.data.length===vars.y.data.length){
+     add('时域波形',vars.t.data,vars.y.data,'时间 / s','幅值',[['采样点',vars.t.data.length],['时长',fmt(vars.t.data.at(-1)-vars.t.data[0])+' s'],['均方值',vars.energy&&!vars.energy.imag?fmt(vars.energy.data[0]):'—']],'修改频率或衰减系数后点击运行。指针移到曲线上可查看采样值。');
    }
    for(const [key,m] of Object.entries(vars)){
      if(m.data.length>1||Object.keys(vars).length===1||!views.length){
-      const stats=[['变量',key],['维度',m.rows+' × '+m.cols],['首项',fmt(m.data[0])]];
-      add(key+' · 元素',m.data.map((_,i)=>i+1),m.data,'元素序号','数值',stats,'按行展开显示。点击工作区的变量名可查看完整矩阵。');
+      const stats=[['变量',key],['维度',m.rows+' × '+m.cols],['首项',entry(m,0)]];
+      const index=m.data.map((_,i)=>i+1);
+      if(m.imag){
+       add(key+' · 实部',index,m.data,'元素序号','实部',stats,'复数矩阵按行展开，切换视图查看虚部。');
+       add(key+' · 虚部',index,m.imag,'元素序号','虚部',stats,'复数矩阵按行展开，切换视图查看实部。');
+      }else add(key+' · 元素',index,m.data,'元素序号','数值',stats,'按行展开显示。点击工作区的变量名可查看完整矩阵。');
      }
    }
    $('view').replaceChildren(...views.map(v=>new Option(v.label,v.label)));
@@ -246,7 +263,7 @@ $('native').onchange=async e=>{
  if(!f.size||f.size>8*1024*1024){notify('请选择不超过 8 MiB 的工程或工作区',true);return}
  try{
    const text=new TextDecoder('utf-8',{fatal:true}).decode(await f.arrayBuffer());
-   if(!/^(ruat 2|ruat-workspace 1)(\r?\n|$)/.test(text))throw Error('仅支持 ruat 2 工程或 .ruws 工作区。请先用 pack 打包旧模型。');
+   if(!/^(ruat 2|ruat-workspace [12])(\r?\n|$)/.test(text))throw Error('仅支持 ruat 2 工程或 .ruws 工作区。请先用 pack 打包旧模型。');
    opened=text;filename=f.name;
    examples.native=drafts.native='';
    if(!$('nativeTab')){
@@ -260,7 +277,7 @@ $('close').onclick=()=>$('popup').close();
 $('reset').onclick=()=>{drafts[preset]=examples[preset];choose(preset)};
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>choose(b.dataset.preset));
 $('help').onclick=()=>popup('使用说明',[
-'修改示例后点击运行，或按 Ctrl + Enter。','示例从空白工作区运行。切换页签保留草稿。','打开 .ruat 或 .ruws 后，可从文件中保存的变量继续计算。','保存工作区和另存工程均包含命令历史，分享前请检查。','导入 CSV 需无表头、仅数值，各行列数一致。','导入数据绑定为 data，可使用 data(:,1) 取第一列。','点击变量名称可查看内容，CSV 可单独下载。','','支持实数矩阵、四则、转置、点运算和左除。','函数包括 sin、cos、exp、sqrt、mean 和 linspace。','示例和 CSV 页的 Rfit 自动代入 RC 演示模型。','脚本使用 MATLAB 语法子集，数据导入与仿真绑定为 RUAT 功能。','结果不自动保存，请手动导出。'].join('\n'));
+'修改示例后点击运行，或按 Ctrl + Enter。','示例从空白工作区运行。切换页签保留草稿。','打开 .ruat 或 .ruws 后，可从文件中保存的变量继续计算。','保存工作区和另存工程均包含命令历史，分享前请检查。','导入 CSV 需无表头、仅数值，各行列数一致。','导入数据绑定为 data，可使用 data(:,1) 取第一列。','点击变量名称可查看内容，CSV 可单独下载。','','支持实数与复数矩阵、共轭转置和左除。复数可分别导出实部和虚部。','使用 complex、real、imag、abs、angle 处理复数，spmv 和 cg 接受三列稀疏坐标。','示例和 CSV 页的 Rfit 自动代入 RC 演示模型。','脚本使用 MATLAB 语法子集，数据导入与仿真绑定为 RUAT 功能。','结果不自动保存，请手动导出。'].join('\n'));
 $('load').onclick=()=>$('csv').click();
 $('csv').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;e.target.value='';

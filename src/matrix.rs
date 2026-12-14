@@ -1,9 +1,9 @@
 //! Finite real matrices. Script indexing is 1-based and follows column order.
 //! Row-major internal storage allows contiguous row operations.
+use crate::limits::LINEAR_WORK as WORK;
+pub(crate) use crate::limits::MATRIX_ELEMENTS as LIMIT;
 use crate::{Result, number};
 use std::ops::{Index, IndexMut};
-pub(crate) const LIMIT: usize = 100_000;
-const WORK: usize = 40_000_000;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Matrix {
@@ -211,7 +211,7 @@ impl Matrix {
             return Err("matrix multiplication: inner dimensions differ".into());
         }
         let mut c = Self::fill(self.rows, b.cols, 0.)?;
-        if c.data.len() * self.cols > WORK {
+        if c.data.len() > WORK / self.cols {
             return Err("product work limit".into());
         }
         for i in 0..self.rows {
@@ -237,7 +237,7 @@ impl Matrix {
         if n > m {
             return Err("underdetermined solve unsupported".into());
         }
-        if m * n * (n + p) > WORK {
+        if m * n > WORK / (n + p) {
             return Err("solve work limit".into());
         }
         // A single scale preserves the least squares objective, including row weights.

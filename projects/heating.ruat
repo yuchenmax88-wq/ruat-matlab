@@ -1,0 +1,10 @@
+ruat 1
+# Ideal insulated body, no heat loss. T(t) in degC = 20 + t/2.
+step 0.5 4
+use P Heater
+use C Capacity
+state T 20 degC
+rate T = P/C
+trace T degC
+check T 0 20 1e-10
+check T 4 21 1e-10

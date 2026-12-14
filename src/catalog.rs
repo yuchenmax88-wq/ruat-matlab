@@ -1,52 +1,7 @@
 use crate::{Result, identifier, number};
 use std::collections::BTreeMap;
 
-/// Exponents of volts, amperes and seconds. Compiler checks dimensions before integration.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Unit(pub [i16; 3]);
-pub(crate) const SECOND: Unit = Unit([0, 0, 1]);
-impl Unit {
-    pub fn read(s: &str) -> Result<Self> {
-        Ok(Self(match s {
-            "1" => [0, 0, 0],
-            "s" => [0, 0, 1],
-            "V" => [1, 0, 0],
-            "A" => [0, 1, 0],
-            "ohm" => [1, -1, 0],
-            "F" => [-1, 1, 1],
-            "H" => [1, -1, 1],
-            "W" => [1, 1, 0],
-            "Hz" => [0, 0, -1],
-            _ => return Err(format!("unknown unit {s}")),
-        }))
-    }
-    pub fn combine(self, rhs: Self, op: u8) -> Result<Self> {
-        match op {
-            b'+' | b'-' if self == rhs => Ok(self),
-            b'+' | b'-' => Err("addition/subtraction requires matching units".into()),
-            b'*' | b'/' => {
-                let sign = if op == b'*' { 1 } else { -1 };
-                let dims = std::array::from_fn(|i| self.0[i] + sign * rhs.0[i]);
-                if dims.iter().any(|d| d.abs() > 64) {
-                    return Err("unit exponent exceeds limit".into());
-                }
-                Ok(Self(dims))
-            }
-            _ => Err("unknown operator".into()),
-        }
-    }
-}
-
-pub(crate) fn validate_value(symbol: &str, value: f64) -> Result<()> {
-    if !value.is_finite() {
-        return Err("expected finite value".into());
-    }
-    if matches!(symbol, "ohm" | "F" | "H" | "s" | "Hz") && value <= 0.0 {
-        return Err(format!("{symbol} must be positive"));
-    }
-    Ok(())
-}
-
+use crate::units::{Dimension, Unit, validate_value};
 #[derive(Debug, Clone)]
 pub struct Provenance {
     pub record: String,
@@ -58,7 +13,7 @@ pub struct Provenance {
 pub(crate) struct Part {
     pub provenance: Option<Provenance>,
     pub value: f64,
-    pub unit: Unit,
+    pub unit: Dimension,
     pub symbol: String,
     pub source: String,
 }
@@ -85,7 +40,7 @@ impl Catalog {
                 return Err(format!("catalog row {row}: invalid ID or source"));
             }
             let value = number(raw).map_err(|e| format!("catalog row {row}: {e}"))?;
-            let unit = Unit::read(symbol).map_err(|e| format!("catalog row {row}: {e}"))?;
+            let unit = Unit::coherent(symbol).map_err(|e| format!("catalog row {row}: {e}"))?;
             validate_value(symbol, value).map_err(|e| format!("catalog row {row}: {id} {e}"))?;
             let part = Part {
                 provenance: None,

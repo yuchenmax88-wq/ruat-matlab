@@ -1,3 +1,4 @@
+mod analysis;
 mod console;
 use ruat::{
     Catalog, DATABASE_LIMIT, Database, Matrix, Model, PROJECT_LIMIT, Project, Result, Run,
@@ -202,10 +203,34 @@ fn pack(args: &[std::ffi::OsString]) -> Result<u8> {
 
 fn execute() -> Result<u8> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
+        println!("RUAT {}", env!("CARGO_PKG_VERSION"));
+        return Ok(0);
+    }
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "RUAT {}\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
+            "RUAT {}\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
             env!("CARGO_PKG_VERSION")
+        );
+        return Ok(0);
+    }
+    if args[0] == "verify" || args[0] == "sample" {
+        return analysis::execute(&args);
+    }
+    if args[0] == "convert" {
+        let [_, x, from, to] = args.as_slice() else {
+            return Err("convert VALUE FROM TO".into());
+        };
+        let x = x
+            .to_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .ok_or("invalid value")?;
+        let to = to.to_str().ok_or("invalid unit")?;
+        let value = ruat::Unit::parse(from.to_str().ok_or("invalid unit")?)?
+            .convert(x, ruat::Unit::parse(to)?)?;
+        println!(
+            r#"{{"schema":1,"status":"computed","value":{value},"unit":{}}}"#,
+            report::quote(to)
         );
         return Ok(0);
     }

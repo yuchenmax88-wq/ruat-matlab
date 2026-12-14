@@ -18,7 +18,7 @@ fn compute(src: &str) -> Result<String> {
             project = Some(p);
             ws
         }
-        Some("ruat-workspace 1") => Workspace::parse(input)?,
+        Some("ruat-workspace 1" | "ruat-workspace 2") => Workspace::parse(input)?,
         _ => {
             let mut ws = Workspace::default();
             if !input.is_empty() {
@@ -27,7 +27,8 @@ fn compute(src: &str) -> Result<String> {
             ws
         }
     };
-    let restored = project.is_some() || header == Some("ruat-workspace 1");
+    let restored =
+        project.is_some() || matches!(header, Some("ruat-workspace 1" | "ruat-workspace 2"));
     if !restored || !source.trim().is_empty() {
         ws.eval(source)?;
     }

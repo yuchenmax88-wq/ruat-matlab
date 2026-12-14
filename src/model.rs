@@ -1,6 +1,9 @@
 //! Parse an ordered project and check quantities before running the solver.
-use crate::catalog::{Catalog, SECOND, Unit};
 use crate::expression::{Names, Program, Slot};
+use crate::{
+    Catalog,
+    units::{SECOND, Unit},
+};
 use crate::{Result, identifier, number};
 
 #[derive(Debug)]
@@ -15,6 +18,7 @@ pub(crate) struct Observation {
     pub name: String,
     pub index: usize,
     pub unit: String,
+    pub display: Unit,
 }
 
 #[derive(Debug)]
@@ -89,9 +93,9 @@ impl Model {
         if model.targets.iter().any(|v| v.sample > model.steps) {
             return Err("check beyond final step".into());
         }
-        if model.traces.len() > 12
+        if model.traces.len() > crate::limits::CHANNELS
             || model.states.len() > 64
-            || (model.program.initial.len() + 1) * model.steps > 30_000_000
+            || (model.program.initial.len() + 1) > crate::limits::MODEL_WORK / model.steps
         {
             return Err("simulation exceeds phase 1 resource limits".into());
         }
@@ -105,7 +109,9 @@ impl Model {
             (["step", h, n], None) if self.steps == 0 => {
                 self.dt = number(h)?;
                 self.steps = n.parse().map_err(|_| "invalid step count")?;
-                if !(1e-15..=1e9).contains(&self.dt) || !(1..=100_000).contains(&self.steps) {
+                if !(1e-15..=1e9).contains(&self.dt)
+                    || !(1..crate::limits::SAMPLES).contains(&self.steps)
+                {
                     return Err("step or count out of range".into());
                 }
             }
@@ -113,7 +119,9 @@ impl Model {
                 let part =
                     db.0.get(*id)
                         .ok_or_else(|| format!("no catalog entry {id}"))?;
-                let input = self.program.push(part.value, part.unit);
+                let input = self
+                    .program
+                    .push(Unit::parse(&part.symbol)?.to_si(part.value)?, part.unit);
                 bind(names, name, input)?;
                 self.bindings.push(Binding {
                     index: input.index,
@@ -126,7 +134,8 @@ impl Model {
                 });
             }
             (["state", name, raw, unit], None) => {
-                let slot = self.program.push(number(raw)?, Unit::read(unit)?);
+                let u = Unit::parse(unit)?;
+                let slot = self.program.push(u.to_si(number(raw)?)?, u.dimension);
                 bind(names, name, slot)?;
                 self.states.push(State {
                     name: name.to_string(),
@@ -158,7 +167,8 @@ impl Model {
                 let val = names
                     .get(*name)
                     .ok_or_else(|| format!("unknown variable {name}"))?;
-                if val.unit != Unit::read(unit)? {
+                let display = Unit::parse(unit)?;
+                if val.unit != display.dimension {
                     return Err(format!("unit mismatch in trace {name}"));
                 }
                 if self.traces.iter().any(|tr| tr.name == *name) {
@@ -167,6 +177,7 @@ impl Model {
                 self.traces.push(Observation {
                     name: name.to_string(),
                     unit: unit.to_string(),
+                    display,
                     index: val.index,
                 })
             }

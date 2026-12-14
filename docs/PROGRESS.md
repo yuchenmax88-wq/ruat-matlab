@@ -8,10 +8,10 @@
 
 | 项目 | 交接状态 |
 |---|---|
-| 最近更新 | 2026-12-14，建立跨设备交接记录 |
+| 最近更新 | 2026-12-14，提交并推送 V0.3.9 基础层（复数、稀疏、统一单位、独立验证与质量门禁） |
 | 开发分支 | `v0.3`。换机时先查看 [默认分支进度入口](https://github.com/yuchenmax88-wq/ruat-matlab/blob/main/docs/PROGRESS.md)，核对是否已切换到其他分支 |
-| 已验收功能基线 | [v0.3.0 · 94af455](https://github.com/yuchenmax88-wq/ruat-matlab/commit/94af455eab2845183b91b7ecf1f4b2360a523160)。后续文档提交不改变程序版本 |
-| 当前进行中 | 无未完成的功能改动。已完成 V0.3 验收与后续路线整理 |
+| 已验收功能基线 | V0.3.9（`Cargo.toml` version = 0.3.9，工作区改动；本条目落盘提交的哈希见 `git log`）。V0.3.0 · 94af455 为上一已推送基线。[基础层与边界](FOUNDATION.md)记录本版口径 |
+| 当前进行中 | 无进行中的功能改动。V0.3.9 基础层已完成并验收，尚未建立新的开发分支 |
 | 已知阻塞 | 无。新设备需具备仓库权限与 Rust 工具链，WebAssembly 验证另需目标组件及 Node.js |
 | 能力边界 | 目前是实数矩阵、显式方程、固定步长 RK4。未实现信号流调度、图形化建模、工业器件实测认证或完整 MATLAB 格式交换 |
 
@@ -21,6 +21,7 @@
 - [x] [V0.1 · 391eb58](https://github.com/yuchenmax88-wq/ruat-matlab/commit/391eb581f1de6e45982f581ac3f1e28746bc01fe)　量纲检查、方程编译、RK4 和验证报告。
 - [x] [V0.2 · 5eb08d7](https://github.com/yuchenmax88-wq/ruat-matlab/commit/5eb08d7e89873f99797a5970e461e380e1c857d3)　矩阵、QR、脚本工作区、拟合仿真联动和离线页面。
 - [x] V0.3.0　设备整组版本锁定、待审数据批量导入、审核记录、独立参考值、工程与工作区快照、联合扫描和离线读写。验证数据为理想模型与合成值。
+- [x] V0.3.9　基础层：复数的加减乘除、共轭转置与频响示例；七基本量纲的 `Unit` 解析/换算；`Numeric` 统一工作区与 `ruat-workspace 2` 快照；CSR 构造、转置、spmv、CG；`Waveforms`/`Signal` 重采样与积分；`verify`/`sample`、`convert` 命令；离线页面复数与稀疏示例；`--example quality` 质量门禁与 CI。详见[基础层与边界](FOUNDATION.md)。
 
 ## V0.4 执行清单
 
@@ -63,6 +64,14 @@ V0.5 至 V2.0 的范围、优先级和里程碑见[路线图](ROADMAP.md)。下�
 - Windows x64，Rust 1.100.1。`cargo test --locked --offline` 通过 44 项。`cargo run --locked --offline --release -- project projects/filter.ruat` 返回 pass，501 个采样点，3 个检查通过，5 ms 时为 4.966310264990419 V。
 - `node validation/offline.mjs` 对本机已构建的离线页面通过。新设备需先执行 `cargo run --offline --locked --example offline`。详细构建步骤见[接续指南](CONTINUE.md)。
 - 下一步为 V0.4.1-01，尚未编写信号图代码。没有需要从旧会话恢复的凭据、临时文件或测试输入。
+
+### 2026-12-14 · V0.3.9 基础层提交前核对
+
+- 本轮把工作区中的 0.3.9 基础层改动（版本号、复数 `numeric.rs`、量纲 `units.rs`、CSR/CG `sparse.rs`、`signal.rs`、`validation.rs`、`analysis.rs`、`array.rs`、`limits.rs`、`workspace/snapshot.rs`、离线页面与测试）整理为一次提交并推送到 `v0.3`。
+- 本机实跑（Windows x64，Rust 1.100.1，离线）：`cargo fmt --check` 通过；`cargo run --locked --offline --example quality -- --full` 通过（格式、rustfmt、Clippy `-D warnings`、64 项测试、release 构建、`project projects/filter.ruat`、`projects/heating.ruat` 温升核验、`bench`、离线页面构建与 `validation/offline.mjs`）。测试分布：analysis 5、cli 1、foundation 10、guardrails 8、numerics 7、project 15、sparse 5、workspace 13，合计 64 项；Rust 单元测试 0 项。release CLI 为 `RUAT 0.3.9`。
+- 温升验收：`verify` 输出 `pass`，T 通道 `max_abs=0`、`failures=0`；`sample … T linear 0.75` 为 20.375 °C。RC 基线仍为 `pass`、501 个采样点、3 个检查、5 ms 时 4.966310264990419 V。
+- 已知边界见 [FOUNDATION.md](FOUNDATION.md)：实数/复数矩阵与 CSR/CG 已实现，但没有自适应或隐式求解器、事件调度、PID 工具箱或通用电路拓扑求解；脚本仍不支持控制流、函数定义和一般广播。
+- 待办（下一阶段不变）：V0.4.1-01 最小信号图测试尚未开始。`docs/VALIDATION.md` 保留 v0.3.0 与第一阶段的 44 项基线作历史记录，本版 64 项记录见上。
 
 ### 后续记录模板
 

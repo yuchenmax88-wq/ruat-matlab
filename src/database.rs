@@ -1,9 +1,10 @@
 //! Versioned component records. A device revision is always selected and reviewed as a unit.
 use crate::{
     Result,
-    catalog::{Part, Provenance, Unit, validate_value},
+    catalog::{Part, Provenance},
     identifier, number,
     report::quote,
+    units::{Dimension, Unit, validate_value},
 };
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -16,7 +17,7 @@ const DECISIONS: &str = "record\tdecision\treviewer\tevidence";
 struct Parameter {
     value: f64,
     symbol: String,
-    unit: Unit,
+    unit: Dimension,
 }
 
 pub(crate) struct Record {
@@ -35,7 +36,7 @@ fn valid_text(s: &str) -> bool {
 
 fn parameter(raw: &str, symbol: &str) -> Result<Parameter> {
     let value = number(raw)?;
-    let unit = Unit::read(symbol)?;
+    let unit = Unit::parse(symbol)?.dimension;
     validate_value(symbol, value)?;
     Ok(Parameter {
         value,
@@ -108,7 +109,7 @@ impl Record {
             },
         })
     }
-    fn schema(&self) -> impl Iterator<Item = (&str, Unit)> {
+    fn schema(&self) -> impl Iterator<Item = (&str, Dimension)> {
         self.parameters.iter().map(|(k, p)| (k.as_str(), p.unit))
     }
     pub(crate) fn bind(&self, slot: &str, parts: &mut BTreeMap<String, Part>) -> Result<()> {

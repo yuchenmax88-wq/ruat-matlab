@@ -1,0 +1,3 @@
+id	value	unit	source
+Heater	1	W	Ideal constant power demo
+Capacity	2	J/K	Ideal lumped heat capacity demo

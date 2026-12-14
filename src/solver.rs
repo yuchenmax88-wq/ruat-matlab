@@ -1,7 +1,7 @@
 use crate::Result;
 use crate::model::{Binding, Model};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Trace {
     pub name: String,
     pub unit: String,
@@ -17,7 +17,8 @@ pub struct Check {
 }
 impl Check {
     pub fn passes(&self) -> bool {
-        (self.actual - self.reference).abs() <= self.tolerance
+        crate::validation::Tolerance::new(self.tolerance, 0.)
+            .is_ok_and(|t| t.passes(self.actual, self.reference))
     }
 }
 
@@ -58,8 +59,9 @@ impl Model {
             .collect();
         self.integrate(&mut v, |values| {
             for (tr, obs) in traces.iter_mut().zip(&self.traces) {
-                tr.values.push(values[obs.index]);
+                tr.values.push(obs.display.from_si(values[obs.index])?);
             }
+            Ok(())
         })?;
         let checks = self
             .targets
@@ -85,7 +87,11 @@ impl Model {
     }
 
     /// Shared RK4 loop. Parameter grids only read the terminal state from v.
-    pub(crate) fn integrate(&self, v: &mut [f64], mut observe: impl FnMut(&[f64])) -> Result<()> {
+    pub(crate) fn integrate(
+        &self,
+        v: &mut [f64],
+        mut observe: impl FnMut(&[f64]) -> Result<()>,
+    ) -> Result<()> {
         let mut base: Vec<_> = self.states.iter().map(|s| v[s.index]).collect();
         let mut slopes = vec![[0.; 4]; base.len()];
         for sample in 0..=self.steps {
@@ -107,7 +113,7 @@ impl Model {
                     .evaluate(v)
                     .map_err(|e| format!("step {sample}, stage {}: {e}", k + 1))?;
                 if k == 0 {
-                    observe(v);
+                    observe(v)?;
                     if sample == self.steps {
                         break;
                     }
