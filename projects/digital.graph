@@ -1,0 +1,18 @@
+ruat-graph 1
+# Mixed-rate sampled negative feedback. No implicit 1 ms resampling.
+time 0.012 0.012
+solver discrete
+block target ramp V 1000 1
+block error sum V +-
+block sampler hold V 0.003
+block transport delay V 0.002 0
+block command scope V
+block held scope V
+block output scope V
+wire target error
+wire transport error.1
+wire error sampler
+wire sampler transport
+wire target command
+wire sampler held
+wire transport output

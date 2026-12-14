@@ -1,0 +1,24 @@
+ruat-graph 1
+# Ideal series RLC: V=5 V, R=4 ohm, L=10 mH, C=100 uF.
+# Same binary64 endpoint as the legacy equation: 3000 * 1e-5 s.
+time 1e-5 0.030000000000000002
+solver rk4
+block source constant V 5
+block resistor gain V 4 ohm
+block vl sum V +--
+block di gain A/s 100 1/H
+block inductor integrator A 0
+block dv gain V/s 10000 1/F
+block cap integrator V 0
+block Vc scope V
+block I scope A
+wire source vl
+wire inductor resistor
+wire resistor vl.1
+wire cap vl.2
+wire vl di
+wire di inductor
+wire inductor dv
+wire dv cap
+wire cap Vc
+wire inductor I

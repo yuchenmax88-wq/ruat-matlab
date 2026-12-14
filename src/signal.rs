@@ -18,14 +18,14 @@ pub struct Signal<'a> {
     time: &'a [f64],
     channel: &'a Trace,
 }
-impl Signal<'_> {
-    pub fn time(&self) -> &[f64] {
+impl<'a> Signal<'a> {
+    pub fn time(&self) -> &'a [f64] {
         self.time
     }
-    pub fn values(&self) -> &[f64] {
+    pub fn values(&self) -> &'a [f64] {
         &self.channel.values
     }
-    pub fn unit(&self) -> &str {
+    pub fn unit(&self) -> &'a str {
         &self.channel.unit
     }
     pub fn sample(&self, t: f64, method: Interpolation) -> Result<f64> {
@@ -71,6 +71,29 @@ fn validate_times(time: &[f64]) -> Result<()> {
     Ok(())
 }
 impl Waveforms {
+    pub fn time(&self) -> &[f64] {
+        &self.time
+    }
+    pub fn channels(&self) -> &[Trace] {
+        &self.channels
+    }
+    /// Export explicit times, including nonuniform sample and event boundaries.
+    pub fn csv(&self) -> String {
+        use std::fmt::Write;
+        let mut s = String::from("time_s");
+        for tr in &self.channels {
+            let _ = write!(s, ",{}_{}", tr.name, tr.unit);
+        }
+        s.push('\n');
+        for (i, t) in self.time.iter().enumerate() {
+            let _ = write!(s, "{t}");
+            for tr in &self.channels {
+                let _ = write!(s, ",{}", tr.values[i]);
+            }
+            s.push('\n');
+        }
+        s
+    }
     pub fn new(time: Vec<f64>, channels: Vec<Trace>) -> Result<Self> {
         validate_times(&time)?;
         if !(1..=crate::limits::CHANNELS).contains(&channels.len()) {

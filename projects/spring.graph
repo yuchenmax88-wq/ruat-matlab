@@ -1,0 +1,36 @@
+ruat-graph 1
+# m=1 kg, k=5 N/m, c=2 N s/m, initial x=1 m, v=0.
+time 0.005 8
+solver rk4
+block restoring gain N -5 N/m
+block damping gain N -2 N*s/m
+block force sum N ++
+block accel gain m/s^2 1 1/kg
+block velocity integrator m/s 0
+block displacement integrator m 1
+block x2 product m^2 m m
+block v2 product m^2/s^2 m/s m/s
+block potential gain J 2.5 N/m
+block kinetic gain J 0.5 kg
+block total sum J ++
+block x scope m
+block v scope m/s
+block energy scope J
+wire displacement restoring
+wire velocity damping
+wire restoring force
+wire damping force.1
+wire force accel
+wire accel velocity
+wire velocity displacement
+wire displacement x2
+wire displacement x2.1
+wire velocity v2
+wire velocity v2.1
+wire x2 potential
+wire v2 kinetic
+wire potential total
+wire kinetic total.1
+wire displacement x
+wire velocity v
+wire total energy

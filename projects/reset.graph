@@ -1,0 +1,10 @@
+ruat-graph 1
+# Ramp to 0.5 V, reset to zero at every rising crossing.
+time 0.4 1.25
+solver rk45 1e-10 1e-8 1e-8 0.2
+block rate constant V/s 1
+block charge integrator V 0
+block voltage scope V
+wire rate charge
+wire charge voltage
+event reset charge rising 0.5 0

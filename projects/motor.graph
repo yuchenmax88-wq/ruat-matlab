@@ -1,0 +1,47 @@
+ruat-graph 1
+# Permanent-magnet DC motor, speed feedforward + proportional feedback.
+# 1 ohm, 1 H, Kt=Ke=1 SI, J=0.5 kg m^2, friction=0.5 Nm s/rad.
+time 0.005 16
+solver rk4
+block target constant rad/s 8
+block nominal gain V 1.5 V*s/rad rad/s
+block error sum rad/s +-
+block regulator gain V 0.5 V*s/rad rad/s
+block voltage sum V ++
+block resistance gain V 1 ohm
+block backEmf gain V 1 V*s/rad rad/s
+block winding sum V +--
+block di gain A/s 1 1/H
+block current integrator A 0
+block torque gain N*m 1 N*m/A
+block friction gain N*m 0.5 N*m*s/rad rad/s
+block load step N*m 8 0 1
+block net sum N*m +--
+block accel gain rad/s^2 2 rad/kg/m^2
+block rotor integrator rad/s 0
+block speed scope rad/s
+block armature scope A
+block tracking scope rad/s
+wire target nominal
+wire target error
+wire rotor error.1
+wire error regulator
+wire nominal voltage
+wire regulator voltage.1
+wire current resistance
+wire rotor backEmf
+wire voltage winding
+wire resistance winding.1
+wire backEmf winding.2
+wire winding di
+wire di current
+wire current torque
+wire rotor friction
+wire torque net
+wire friction net.1
+wire load net.2
+wire net accel
+wire accel rotor
+wire rotor speed
+wire current armature
+wire error tracking

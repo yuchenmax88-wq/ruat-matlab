@@ -1,0 +1,35 @@
+ruat-graph 1
+# Ideal 1 m^2 tank with linear drain and saturated feedforward + P pump.
+# Extra discharge from t=4 to t=8 s.
+time 0.001 12
+solver rk4
+block target constant m 1
+block baseline gain m^3/s 1 m^2/s
+block error sum m +-
+block correction gain m^3/s 2 m^2/s
+block request sum m^3/s ++
+block pump saturation m^3/s 0 1.5
+block outlet gain m^3/s 1 m^2/s
+block open step m^3/s 4 0 0.3
+block close step m^3/s 8 0 0.3
+block net sum m^3/s +--+
+block rate gain m/s 1 1/m^2
+block water integrator m 0
+block level scope m
+block flow scope m^3/s
+wire target baseline
+wire target error
+wire water error.1
+wire error correction
+wire baseline request
+wire correction request.1
+wire request pump
+wire water outlet
+wire pump net
+wire outlet net.1
+wire open net.2
+wire close net.3
+wire net rate
+wire rate water
+wire water level
+wire pump flow

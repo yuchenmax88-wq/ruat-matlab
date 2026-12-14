@@ -155,8 +155,15 @@ impl Project {
             let mut slots = Vec::new();
             let u = crate::Unit::parse(axis.unit)?;
             for item in model.bindings.iter().filter(|p| p.id == axis.slot) {
-                if u.dimension != crate::Unit::parse(&item.unit)?.dimension {
+                let target = crate::Unit::parse(&item.unit)?;
+                if u.dimension != target.dimension || u.kind != target.kind {
                     return Err(format!("unit mismatch for {}", axis.slot));
+                }
+                for &v in axis.values.values() {
+                    // A compatible composite source unit may not carry the
+                    // original parameter's constraint. Check the target too.
+                    crate::units::validate_value(&item.unit, u.convert(v, target)?)
+                        .map_err(|e| format!("{}: {e}", axis.slot))?;
                 }
                 slots.push(item.index);
             }

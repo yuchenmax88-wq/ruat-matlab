@@ -1,0 +1,18 @@
+ruat-graph 1
+# Ideal series RC: V=5 V, R=1 kohm, C=1 uF, uncharged.
+time 1e-5 0.005
+solver rk4
+block source constant mV 5000
+block drop sum V +-
+block current gain A 0.001 S
+block rate gain V/s 1000000 1/F
+block cap integrator V 0
+block Vc scope V
+block I scope A
+wire source drop
+wire cap drop.1
+wire drop current
+wire current rate
+wire rate cap
+wire cap Vc
+wire current I

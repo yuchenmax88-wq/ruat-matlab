@@ -9,6 +9,17 @@ pub struct Provenance {
     pub conditions: String,
     pub audit: Option<(String, String)>,
 }
+impl Provenance {
+    /// Existence of supporting text is neither identity verification nor test success.
+    pub fn review_evidence(&self) -> &'static str {
+        match (&*self.review, &self.audit) {
+            ("reviewed" | "rejected", Some(_)) => "provided",
+            ("reviewed" | "rejected", None) => "missing",
+            _ => "not_reviewed",
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Part {
     pub provenance: Option<Provenance>,

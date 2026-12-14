@@ -18,6 +18,7 @@ struct Parameter {
     value: f64,
     symbol: String,
     unit: Dimension,
+    kind: crate::units::Kind,
 }
 
 pub(crate) struct Record {
@@ -36,12 +37,13 @@ fn valid_text(s: &str) -> bool {
 
 fn parameter(raw: &str, symbol: &str) -> Result<Parameter> {
     let value = number(raw)?;
-    let unit = Unit::parse(symbol)?.dimension;
+    let parsed = Unit::parse(symbol)?;
     validate_value(symbol, value)?;
     Ok(Parameter {
         value,
         symbol: symbol.into(),
-        unit,
+        unit: parsed.dimension,
+        kind: parsed.kind,
     })
 }
 
@@ -109,8 +111,10 @@ impl Record {
             },
         })
     }
-    fn schema(&self) -> impl Iterator<Item = (&str, Dimension)> {
-        self.parameters.iter().map(|(k, p)| (k.as_str(), p.unit))
+    fn schema(&self) -> impl Iterator<Item = (&str, Dimension, crate::units::Kind)> {
+        self.parameters
+            .iter()
+            .map(|(k, p)| (k.as_str(), p.unit, p.kind))
     }
     pub(crate) fn bind(&self, slot: &str, parts: &mut BTreeMap<String, Part>) -> Result<()> {
         if self.meta.review == "rejected" {
@@ -150,8 +154,9 @@ impl Record {
             .collect::<Vec<_>>()
             .join(",");
         format!(
-            r#"{{"source":{},"parameters":[{parameters}]{}}}"#,
+            r#"{{"source":{},"parameters":[{parameters}],"review_evidence":{},"identity_verified":false{}}}"#,
             quote(&self.source),
+            quote(self.meta.review_evidence()),
             self.meta.json_fields()
         )
     }

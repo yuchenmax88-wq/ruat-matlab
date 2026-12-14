@@ -1,10 +1,19 @@
-# ruat-matlab
+# RUAT · Rust 科学计算与仿真
 
 **继续开发**　[当前进度与下一步](docs/PROGRESS.md) · [换设备或会话](docs/CONTINUE.md) · [V0.4 至 V2.0 路线图](docs/ROADMAP.md) · [Codex 协作约定](AGENTS.md)
 
-> 当前开发分支已包含 v0.3.0 与 0.3.9 基础层（复数矩阵、稀疏 CSR/CG、统一单位换算、信号波形与独立验证）。开始新任务前请核对[交接记录](docs/PROGRESS.md)，了解最新基线、未完成项和验收命令。
+> v0.4 分支增加[信号图、求解器与控制系统](docs/GRAPH.md)，支持从命令行复算[七组独立验收工程](docs/ACCEPTANCE.md)。图形化拖拽和原生桌面工作台不属于本版。
 
-RUAT 0.3 是用 Rust 自研的轻量科学计算与仿真工作区。标量、实矩阵、仿真和验证共用一个数值库。基础命令行仅依赖 Rust 标准库。可选的离线工作区用浏览器显示脚本、矩阵、曲线和检查结果。
+RUAT 0.4 是用 Rust 自研的轻量科学计算与仿真工作区。标量、实矩阵、仿真和验证共用一个数值库。基础命令行仅依赖 Rust 标准库。可选的离线工作区用浏览器显示脚本、矩阵、曲线和检查结果。
+
+## 复算信号图
+
+```sh
+cargo run --locked --offline --example acceptance
+cargo run --locked --offline -- graph projects/minimal.graph
+```
+
+第一条给出七组理想工况的逐通道 JSON 验收结果。第二条按不同单位计算 2000 mV × 3 = 6 V，无外部参考，正常返回 `unchecked`（退出码 3）。可将文件换成 [双采样率负反馈](projects/digital.graph) 或 [阈值重置](projects/reset.graph)，在文件名后加一个尚不存在的目录名导出结果和非均匀 CSV。详细的[端口、参数与调度规则](docs/GRAPH.md)包括已知边界。旧方程、工作区及离线网页入口不变。
 
 ## 复算独立工程与扫描参数
 

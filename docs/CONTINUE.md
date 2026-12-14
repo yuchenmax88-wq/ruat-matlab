@@ -11,8 +11,8 @@
 新设备需要 Git、该私有仓库的访问权限，以及能编译 Rust 2024 edition 的稳定工具链和本机链接器。已有克隆可跳过这两行。
 
 ```sh
-git clone https://github.com/yuchenmax88-wq/ruat-matlab.git
-cd ruat-matlab
+git clone https://github.com/yuchenmax88-wq/rust-matlab.git
+cd rust-matlab
 ```
 
 在仓库根目录执行。默认分支的入口能帮助旧设备发现已经切换的开发分支。
@@ -24,11 +24,11 @@ git show origin/main:docs/PROGRESS.md
 git branch -avv
 ```
 
-以下用 `v0.3` 示范。如果入口已更换分支，请使用入口给出的名称。新克隆只有一个同名远端分支时，`git switch` 会自动建立本地跟踪分支。有未提交工作或分支已分叉时，先保留并核对本地修改，不要强制切换。
+V0.4 交接请以 `origin/v0.4` 的进度为准。默认分支入口可能仍指向旧版；先核对远端分支，避免在主分支上进行研发。如后续已有明确交接，改用最新指定分支。新克隆只有一个同名远端分支时，`git switch` 会自动建立本地跟踪分支。有未提交工作或分支已分叉时，先保留并核对本地修改，不要强制切换。
 
 ```sh
-git switch v0.3
-git pull --ff-only origin v0.3
+git switch v0.4
+git pull --ff-only origin v0.4
 git status -sb
 git log -5 --oneline
 ```
@@ -52,6 +52,7 @@ if (Test-Path (Join-Path $dev 'cargo\bin\cargo.exe')) {
 rustc --version
 cargo --version
 cargo test --locked --offline
+cargo run --locked --offline --example acceptance
 cargo run --locked --offline --release -- project projects/filter.ruat
 ```
 

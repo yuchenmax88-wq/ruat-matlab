@@ -209,10 +209,27 @@ fn execute() -> Result<u8> {
     }
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "RUAT {}\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
+            "RUAT {}\nruat graph FILE [NEW_OUTPUT_DIR]\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(0);
+    }
+    if args[0] == "graph" {
+        if !(2..=3).contains(&args.len()) {
+            return Err("graph FILE [NEW_OUTPUT_DIR]".into());
+        }
+        let src = read(Path::new(&args[1]), ruat::graph::GRAPH_LIMIT as u64)?;
+        let result = ruat::graph::Graph::parse(&src)?.run()?;
+        let json = result.json();
+        if let Some(out) = args.get(2) {
+            let path = Path::new(out);
+            fs::create_dir(path)
+                .map_err(|e| format!("need a new directory at {}: {e}", path.display()))?;
+            save(path, "waveforms.csv", &result.waves.csv())?;
+            save(path, "result.json", &json)?;
+        }
+        println!("{json}");
+        return Ok(3);
     }
     if args[0] == "verify" || args[0] == "sample" {
         return analysis::execute(&args);

@@ -29,8 +29,20 @@ impl Dimension {
     }
 }
 
+/// Named quantities add semantic checks beyond the seven SI exponents.
+/// General products/quotients remain dimension-only unless named below.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    Ordinary,
+    AbsoluteTemperature,
+    Angle,
+    AngularSpeed,
+    Frequency,
+    Boolean,
+}
 #[derive(Clone, Copy, Debug)]
 pub struct Unit {
+    pub kind: Kind,
     pub dimension: Dimension,
     scale: f64,
     offset: f64,
@@ -111,6 +123,7 @@ impl Unit {
                 (5. / 9., 459.67 * 5. / 9.)
             };
             return Ok(Self {
+                kind: Kind::AbsoluteTemperature,
                 dimension: Dimension([0, 0, 0, 0, 1, 0, 0]),
                 scale,
                 offset,
@@ -141,7 +154,19 @@ impl Unit {
         if s.ends_with(['*', '/']) {
             return Err("trailing unit operator".into());
         }
+        let simple = |name: &str| !name.contains(['*', '/', '^']);
+        let angle = |name: &str| name == "deg" || (simple(name) && name.ends_with("rad"));
+        let kind = if angle(s) {
+            Kind::Angle
+        } else if s.strip_suffix("/s").is_some_and(angle) {
+            Kind::AngularSpeed
+        } else if simple(s) && s.ends_with("Hz") {
+            Kind::Frequency
+        } else {
+            Kind::Ordinary
+        };
         Ok(Self {
+            kind,
             dimension,
             scale,
             offset: 0.,
@@ -153,6 +178,13 @@ impl Unit {
             return Err(format!("legacy catalog requires coherent SI units: {s}"));
         }
         Ok(u.dimension)
+    }
+    /// Returns the scale for differences; offsets are never multiplied by gains.
+    pub fn scale(self) -> f64 {
+        self.scale
+    }
+    pub fn affine(self) -> bool {
+        self.offset != 0.
     }
     pub fn to_si(self, x: f64) -> Result<f64> {
         let y = x * self.scale + self.offset;
@@ -172,14 +204,30 @@ impl Unit {
         if self.dimension != to.dimension {
             return Err("incompatible units".into());
         }
-        to.from_si(self.to_si(x)?)
+        // The factor 2π is appropriate only for the explicitly named pair.
+        // A decay constant 1/s is not necessarily a cycle frequency.
+        // Form the per-revolution factor first (exactly 360 in degrees).
+        let per_turn = |u: Self| std::f64::consts::TAU / u.scale;
+        let z = match (self.kind, to.kind) {
+            (Kind::Frequency, Kind::AngularSpeed) => x * (self.scale * per_turn(to)),
+            (Kind::AngularSpeed, Kind::Frequency) => x / (to.scale * per_turn(self)),
+            _ => return to.from_si(self.to_si(x)?),
+        };
+        if !z.is_finite() || (z == 0. && x != 0.) {
+            return Err("unit conversion out of range".into());
+        }
+        Ok(z)
     }
 }
 
 pub(crate) fn validate_value(symbol: &str, value: f64) -> Result<()> {
     let unit = Unit::parse(symbol)?;
     let x = unit.to_si(value)?;
+    // Legacy parameter tables have no constraints column. Keep their passive
+    // component convention only for simple named units, not e.g. signed rad/s.
+    // Signal values are not parameter fields and never go through this policy.
     if x <= 0.
+        && !symbol.contains(['*', '/', '^'])
         && ["ohm", "F", "H", "s", "Hz"]
             .iter()
             .any(|s| base(s) == Some(unit.dimension.0))

@@ -33,6 +33,10 @@ fn main() {
     run("cargo", &["test", "--locked", "--offline"]);
     run(
         "cargo",
+        &["run", "--locked", "--offline", "--example", "acceptance"],
+    );
+    run(
+        "cargo",
         &[
             "build",
             "--locked",

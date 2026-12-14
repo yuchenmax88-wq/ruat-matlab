@@ -1,0 +1,26 @@
+ruat-graph 1
+# Temperature rise above ambient, not absolute temperature.
+# C=1 J/K, G=1 W/K, PID power limit 0..1.5 W, extra cooling from t=8 s.
+time 0.0005 16
+solver rk4
+block target constant K 1
+block error sum K +-
+block heater pid W K 4.625 4.5 0.09375 0.25 0 1.5
+block loss gain W 1 W/K
+block cooling step W 8 0 0.25
+block net sum W +--
+block rate gain K/s 1 K/J
+block body integrator K 0
+block rise scope K
+block power scope W
+wire target error
+wire body error.1
+wire error heater
+wire body loss
+wire heater net
+wire loss net.1
+wire cooling net.2
+wire net rate
+wire rate body
+wire body rise
+wire heater power

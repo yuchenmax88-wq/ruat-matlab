@@ -1,0 +1,8 @@
+ruat-graph 1
+# Stateless example; declaration order and prefixes are intentionally mixed.
+time 0.1 0.3
+block y scope V
+block triple gain V 3
+block u constant mV 2000
+wire triple y
+wire u triple

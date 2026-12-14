@@ -1,6 +1,10 @@
-# RUAT 0.3 验收记录
+# RUAT 验收记录
 
-> 本页顶部为 v0.3.0（44 项测试、release CLI 524800 B）的旧验收快照，保留作历史基线；0.3.9 的复现命令、64 项测试与离线验证结果见 [docs/PROGRESS.md](PROGRESS.md) 的“V0.3.9 基础层提交前核对”与 [docs/FOUNDATION.md](FOUNDATION.md)。
+0.4 的当前验收见[七组工程和独立参考](ACCEPTANCE.md)、[图接口与边界](GRAPH.md)及[实测交接记录](PROGRESS.md)。复算：`cargo run --locked --offline --example acceptance`。
+
+## RUAT 0.3 历史记录
+
+> 以下为 v0.3.0（44 项测试、release CLI 524800 B）的旧验收快照，保留作历史基线；0.3.9 的复现命令、64 项测试与离线验证结果见 [docs/PROGRESS.md](PROGRESS.md) 的“V0.3.9 基础层提交前核对”与 [docs/FOUNDATION.md](FOUNDATION.md)。
 
 2026-12-14，Windows x64，Rust 1.100.1 stable GNU。CLI 只依赖 Rust 标准库，发布构建 524800 字节。内嵌 WebAssembly 的单文件离线工作区约 320 KiB。不同工具链及换行设置可能影响文件大小。
 
