@@ -1,0 +1,18 @@
+ruat 1
+# Underdamped series RLC. The order of rate statements has no effect.
+step 1e-5 3000
+use Vin V5
+use R R4
+use L L10m
+use C C100u
+state Vc 0 V
+state I 0 A
+let VL = Vin - R * I - Vc
+rate I = VL / L
+rate Vc = I / C
+trace Vc V
+trace I A
+check Vc 100 2.025168836810561 1e-8
+check Vc 320 7.633049452984588 1e-8
+check I 1000 -0.025178942080706077 1e-9
+check Vc 3000 5.007681470722113 1e-8

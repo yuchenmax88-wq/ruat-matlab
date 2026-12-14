@@ -1,0 +1,14 @@
+ruat 1
+# Series RL under a 12 V step
+step 5e-5 500
+use Vin V12
+use R R10
+use L L50m
+state I 0 A
+let VL = Vin - I * R
+rate I = VL / L
+trace I A
+trace VL V
+check VL 0 12 1e-12
+check I 100 0.7585446705942692 1e-9
+check I 500 1.1919144636010974 1e-9
