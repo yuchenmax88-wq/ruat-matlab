@@ -109,20 +109,9 @@ impl Reader<'_> {
                 self.binary(minus, b'*', arg)?
             }
             b'0'..=b'9' | b'.' => {
-                let mut len = 0;
-                for (i, b) in self.s.bytes().enumerate() {
-                    if !(b.is_ascii_digit()
-                        || matches!(b, b'.' | b'e' | b'E')
-                        || (matches!(b, b'+' | b'-')
-                            && i > 0
-                            && matches!(self.s.as_bytes()[i - 1], b'e' | b'E')))
-                    {
-                        break;
-                    }
-                    len += 1;
-                }
-                let n = number(&self.s[..len])?;
-                self.s = &self.s[len..];
+                let (raw, rest) = crate::number_prefix(self.s);
+                let n = number(raw)?;
+                self.s = rest;
                 self.p.push(n, Unit([0; 3]))
             }
             b'a'..=b'z' | b'A'..=b'Z' => {

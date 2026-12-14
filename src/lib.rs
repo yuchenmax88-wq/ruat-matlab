@@ -1,7 +1,11 @@
-//! RUAT phase 1. The engine has no file, network, or user interface dependencies.
+//! RUAT. The engine has no file, network, or user interface dependencies.
 mod catalog;
 mod expression;
+mod matrix;
 mod model;
+mod workspace;
+pub use matrix::Matrix;
+pub use workspace::Workspace;
 pub mod report;
 mod solver;
 
@@ -22,4 +26,22 @@ fn identifier(name: &str) -> bool {
     name.len() <= 48
         && name.starts_with(|c: char| c.is_ascii_alphabetic())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Decimal with optional sign on the exponent. Leave dotted operators to the parser.
+fn number_prefix(src: &str) -> (&str, &str) {
+    let mut n = 0;
+    for (i, b) in src.bytes().enumerate() {
+        if b == b'.' && matches!(src.as_bytes().get(i + 1), Some(b'*' | b'/' | b'^' | b'\'')) {
+            break;
+        }
+        if !(b.is_ascii_digit()
+            || matches!(b, b'.' | b'e' | b'E')
+            || (matches!(b, b'+' | b'-') && i > 0 && matches!(src.as_bytes()[i - 1], b'e' | b'E')))
+        {
+            break;
+        }
+        n += 1
+    }
+    src.split_at(n)
 }

@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'">
+<title>RUAT · 计算工作区</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#172b3d;--muted:#566d80;--line:#d9e2ea;--accent:#036e69;--blue:#1668c5;--mono:Consolas,"SFMono-Regular","Liberation Mono",monospace}
+body{margin:0;background:#eff3f6;color:var(--ink);font:14px/1.55 system-ui,"Microsoft Yahei",sans-serif}
+header{background:#10283c;color:white}header>div,main{width:min(1470px,96%);margin:auto}
+header>div,.row,.tools,.bar,nav,.field{display:flex;align-items:center;gap:10px}
+header>div{height:64px}.brand{letter-spacing:2px;font-size:21px;font-weight:750}.version{font:12px var(--mono);color:#bdd0df}
+.logo{width:37px;height:34px}.push{margin-left:auto}header small{color:#c4d3df;border-left:1px solid #496072;padding-left:18px;font-size:14px;margin-left:6px}
+#local{font-size:13px;color:#d0e7e4}#local:before{content:"";display:inline-block;margin-right:8px;height:7px;width:7px;background:#51dcaf;border-radius:50%}
+button,select{font:inherit;color:var(--ink);cursor:pointer;padding:7px 12px;background:white;border-radius:6px;border:1px solid #cad7e0;white-space:nowrap;transition:background .15s}button:hover,select:hover{background:#f1f6fa}button:disabled{opacity:.5;cursor:default}
+button:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #2d93da;outline-offset:1px}
+.tools{margin:19px 0 15px;justify-content:space-between;flex-wrap:wrap}.row{flex-wrap:wrap}
+nav{padding:4px;border-radius:9px;background:#dde6ed;gap:1px}nav button{border:0;background:none;font-weight:550;color:#496073;padding:7px 15px}nav button[aria-pressed=true]{color:#0c364e;background:white;box-shadow:0 1px 3px #15345020}
+main{padding-bottom:30px}.grid{display:grid;grid-template-columns:minmax(380px, .91fr) minmax(480px,1.32fr);align-items:start;gap:16px}.left,.right{display:grid;gap:16px;min-width:0}
+section{border-radius:11px;border:1px solid var(--line);background:white;overflow:hidden;box-shadow:0 1px 3px #22364a05}
+.bar{padding:12px 16px;border-bottom:1px solid #e5ebf0;min-height:55px;flex-wrap:wrap}.bar b{font-size:15px;font-weight:650}span.note,small{font-size:12px;color:var(--muted)}
+.run{background:var(--accent);color:white;border:none;font-weight:650;padding:7px 20px}.run:hover{background:#0d827c}
+.editor{display:flex;align-items:stretch;background:#fbfcfe}
+textarea,pre,.code{font:14px/1.75 var(--mono);font-variant-ligatures:none}
+textarea{background:none;resize:vertical;white-space:pre;overflow:auto;height:245px;min-height:155px;flex:1;min-width:0;padding:14px 10px;border:none;color:#143f65;tab-size:2}
+pre{margin:0;padding:14px 10px;width:44px;text-align:right;border-right:1px solid #e4ecf2;color:#8296aa;overflow:hidden;max-height:245px;user-select:none}
+.status{display:flex;align-items:center;gap:10px;flex-wrap:wrap;border-top:1px solid var(--line);padding:10px 15px;background:#f7fbfc;font-size:13px;color:var(--accent);overflow-wrap:anywhere}
+.status.bad{background:#fff6eb;color:#a23b15}
+.link{padding:0;border:none;color:#1163ab;background:none;font-size:13px}.link:hover{background:none;text-decoration:underline}
+.padded{padding:15px 18px}#legend{margin:4px 12px 0 18px;color:#4e677b;min-height:25px}
+#chart{position:relative;touch-action:pan-y}canvas{display:block;width:100%;height:clamp(285px,35vh,420px)}#tip{position:absolute;display:none;background:#10283cee;color:white;padding:8px 12px;border-radius:6px;font:12px/1.7 var(--mono);white-space:pre;pointer-events:none}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);padding:14px 18px 2px}.metrics>div{min-width:0;border-right:1px solid var(--line);padding:2px 12px 2px 0}.metrics>div+div{padding-left:16px}.metrics>div:last-child{border:none}
+.metrics strong{display:block;font-size:clamp(16px,1.5vw,23px);font-weight:600;line-height:1.65;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#hint{color:#516678;line-height:1.72;border-top:1px solid #e6edf2;background:#fafcfe;padding:13px 18px;font-size:13px}
+.table{overflow:auto;max-height:310px}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:13px}
+td,th{height:35px;text-align:right;padding:7px 15px;border-bottom:1px solid #edf1f5}th{position:sticky;top:0;z-index:1;background:#f7f9fb;color:#556d81;font-weight:500}tr:last-child td{border:none}td{font-family:var(--mono)}td:first-child,th:first-child{text-align:left}
+td .link{font-family:var(--mono)}button.active{background:#e6f3fa}
+#file{max-width:100%;overflow-wrap:anywhere}#checks:empty{display:none}#checks{overflow:auto}#checks b{display:block;padding:13px 18px}
+.ok{color:var(--accent)}.fail{color:#bc4615}
+footer{font-size:12px;color:var(--muted);padding:14px 1px 0}
+dialog{border:1px solid #c7d6df;border-radius:12px;color:var(--ink);width:min(650px,94%);max-height:86vh;padding:0}dialog::backdrop{background:#16263960}
+#detail{white-space:pre;overflow:auto;max-height:60vh;padding:14px 18px;font:14px/1.6 var(--mono)}
+@media(max-width:930px){.grid{grid-template-columns:1fr}.left,.right{display:contents}.edit{order:1}.view{order:2}.vars{order:3}#checks{order:4}main,header>div{width:94%}textarea,pre{font-size:13px}textarea{height:202px}pre{max-height:202px}#local{font-size:12px}}
+@media(max-width:600px){header>div{height:54px;gap:7px}header small,.shortcut{display:none}.run{margin-left:auto}nav{flex-wrap:wrap}.tools{margin:12px 0}nav{width:100%}nav button{flex:1;padding:6px;font-size:13px}.row{gap:6px}button,select{font-size:13px;padding:6px 9px}.metrics{padding:9px}.metrics>div+div{padding-left:8px}.metrics>div{padding-right:6px}.bar{padding:10px 12px;gap:8px}.grid{gap:10px}td,th{padding:7px 10px}pre{width:33px}#hint{padding:11px 12px}#file{font-size:13px}.logo{width:30px}.brand{font-size:18px}canvas{height:258px}}
+</style></head>
+<body>
+<header><div><svg viewBox="0 0 40 36" class="logo" aria-hidden="true"><path d="M1 20h6l6-15 9 26 6-17 4 6h7" fill="none" stroke="#62e3c2" stroke-width="3.5" stroke-linejoin="round"/></svg><span class="brand">RUAT</span><span class="version">v0.2</span><small>科学计算工作区</small><span id="local" class="push">本地运行 · Rust</span></div></header>
+<main><div class="tools">
+<nav><button data-preset="fit">电阻拟合</button><button data-preset="signal">衰减振荡</button><button data-preset="solve">线性方程</button></nav>
+<div class="row"><button id="load">导入 CSV</button><input id="csv" type="file" accept=".csv,text/csv" hidden><button id="save">保存脚本</button><button id="help">使用说明</button></div>
+</div>
+<div class="grid">
+<div class="left">
+<section class="edit">
+<div class="bar"><b id="file" class="code">fit.m</b><span class="push note shortcut">Ctrl + Enter</span><button id="run" class="run">▶　运行</button></div>
+<div class="editor"><pre id="lines" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="计算脚本"></textarea></div>
+<div class="status" id="status"><span id="message" role="status">正在加载计算内核</span><button class="link push" id="reset">恢复示例</button></div>
+</section>
+<section class="vars"><div class="bar"><b>工作区</b><small id="count"></small><button class="link push" id="export">导出 JSON</button></div><div class="table">
+<table><thead><tr><th>变量</th><th>维度</th><th>值 / 首项</th><th>数据</th></tr></thead><tbody id="values"></tbody></table>
+</div></section></div>
+<div class="right">
+<section class="view"><div class="bar"><b>结果视图</b><select id="view" aria-label="查看图形"></select><button id="wave" class="link push">下载波形</button></div>
+<div class="metrics" id="metrics"></div>
+<div id="chart"><canvas aria-label="计算曲线"></canvas><div id="tip"></div></div>
+<div id="hint"></div>
+</section>
+<section id="checks"></section></div></div>
+<footer>RUAT / 自研计算内核　·　示例使用合成数据　·　所有计算在浏览器内完成，刷新页面将清空修改。</footer></main>
+<dialog id="popup"><div class="bar"><b id="caption"></b><button class="push" id="close">关闭</button></div><div id="detail"></div></dialog>
+<script>
+'use strict';
+const $=id=>document.getElementById(id), canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
+const examples={fit:%%fit%%,signal:%%signal%%,solve:%%solve%%};
+const drafts={...examples}, engineBytes=Uint8Array.from(atob('%%MODULE%%'),c=>c.charCodeAt(0));
+let engine,preset='fit',fileData='',result=null,views=[],curve=null;
+const fmt=n=>Number(n.toPrecision(7)).toString();
+function compute(text,csv){
+ const payload=new TextEncoder().encode(text+'\0'+csv);
+ const start=engine.ruat_input(payload.length); if(!start)throw Error('文件过大');
+ new Uint8Array(engine.memory.buffer,start,payload.length).set(payload);
+ const out=engine.ruat_compute(),n=engine.ruat_size();
+ const obj=JSON.parse(new TextDecoder().decode(new Uint8Array(engine.memory.buffer,out,n)));
+ if(obj.error)throw Error(obj.error);
+ return obj;
+}
+function notify(s,error=false){$('message').textContent=s;$('status').classList.toggle('bad',error)}
+function updateLines(){
+ const box=$('source');$('lines').textContent=box.value.split('\n').map((_,i)=>1+i).join('\n');
+ $('lines').scrollTop=box.scrollTop;
+}
+function markDirty(){
+ drafts[preset]=$('source').value;updateLines();
+ notify('脚本已修改，请重新运行',true);
+ $('wave').disabled=$('export').disabled=true;
+ $('values').replaceChildren();$('count').textContent='';$('checks').replaceChildren();
+ $('metrics').replaceChildren();$('hint').textContent='等待计算';$('view').replaceChildren();curve=null;result=null;draw();
+}
+function choose(key){
+ preset=key;$('source').value=drafts[key];$('source').scrollTop=0;$('file').textContent=key+'.m';
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.preset===key));
+ updateLines();execute();
+}
+function download(name,content){
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([content],{type:'text/plain;charset=utf-8'}));
+ a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+}
+function popup(name,text){$('caption').textContent=name;$('detail').textContent=text;$('popup').showModal()}
+function matrixCsv(m){
+ let s='';for(let i=0;i<m.rows;i++)s+=m.data.slice(i*m.cols,i*m.cols+m.cols).join(',')+'\n';return s;
+}
+function button(text,fn){const b=document.createElement('button');b.className='link';b.textContent=text;b.onclick=fn;return b}
+function showVars(vars){
+ const tbody=$('values');tbody.replaceChildren();
+ $('count').textContent=Object.keys(vars).length+' 个变量';
+ for(const [key,m] of Object.entries(vars)){
+   const row=tbody.insertRow();
+   row.insertCell().append(button(key,()=>popup(key+' · '+m.rows+' × '+m.cols,matrixCsv(m))));
+   row.insertCell().textContent=m.rows+' × '+m.cols;
+   row.insertCell().textContent=fmt(m.data[0])+(m.data.length>1?' …':'');
+   row.insertCell().append(button('CSV',()=>download(key+'.csv',matrixCsv(m))));
+ }
+}
+function showChecks(s){
+ const root=$('checks');root.replaceChildren();if(!s)return;
+ const b=document.createElement('b');b.textContent='RC 基准检查　'+s.checks.filter(c=>c.pass).length+' / '+s.checks.length;
+ b.className=s.status==='pass'?'ok':'fail';root.append(b);
+ const table=document.createElement('table');
+ table.innerHTML='<tr><th>信号</th><th>时间 / ms</th><th>计算值</th><th>参考值</th><th>结果</th></tr>';
+ for(const c of s.checks){
+  const row=table.insertRow();[c.name,fmt(c.sample*s.dt_s*1000),fmt(c.actual),fmt(c.expected),c.pass?'通过':'偏离'].forEach(t=>row.insertCell().textContent=t);
+  row.lastChild.className=c.pass?'ok':'fail';
+  row.title='绝对容差 '+c.abs_tol;
+ }
+ root.append(table);
+}
+function execute(){
+ if(!engine)return;
+ const last=$('view').value;
+ try{
+   const src=$('source').value;
+   if(src.includes('\0')||fileData.includes('\0'))throw Error('不支持二进制数据');
+   const r=compute(src,preset==='input'?fileData:'');result=r;
+   const vars=r.workspace.variables;
+   showVars(vars);showChecks(r.simulation);
+   views=[];
+   const add=(label,x,y,unitX,unitY,stats,hint)=>views.push({label,x,y,unitX,unitY,stats,hint});
+   if(r.simulation){
+     const a=r.waveform.trim().split('\n').slice(1).map(row=>row.split(',').map(Number));
+     const R=vars.Rfit.data[0],x=a.map(v=>v[0]*1e3);
+     const stats=[['拟合电阻',fmt(R)+' Ω'],['时间常数',fmt(R/1000)+' ms'],['末端电压',fmt(a.at(-1)[1])+' V']];
+     const hint='5 V 阶跃与 1 μF 电容。变量 Rfit 以 Ω 为单位传入仿真。改变数据后，检查点仍以原来的 1 kΩ 电路为基准。';
+     add('电容电压',x,a.map(v=>v[1]),'时间 / ms','电压 / V',stats,hint);
+     add('回路电流',x,a.map(v=>v[2]*1e3),'时间 / ms','电流 / mA',stats,hint);
+   }
+   if(vars.t&&vars.y&&vars.t.data.length===vars.y.data.length){
+     add('时域波形',vars.t.data,vars.y.data,'时间 / s','幅值',[['采样点',vars.t.data.length],['时长',fmt(vars.t.data.at(-1)-vars.t.data[0])+' s'],['均方值',vars.energy?fmt(vars.energy.data[0]):'—']],'修改频率或衰减系数后点击运行。指针移到曲线上可查看采样值。');
+   }
+   for(const [key,m] of Object.entries(vars)){
+     if(m.data.length>1||Object.keys(vars).length===1||!views.length){
+      const stats=[['变量',key],['维度',m.rows+' × '+m.cols],['首项',fmt(m.data[0])]];
+      add(key+' · 元素',m.data.map((_,i)=>i+1),m.data,'元素序号','数值',stats,'按行展开显示。点击工作区的变量名可查看完整矩阵。');
+     }
+   }
+   $('view').replaceChildren(...views.map(v=>new Option(v.label,v.label)));
+   if(views.some(v=>v.label===last))$('view').value=last;
+   $('wave').hidden=!r.waveform;$('wave').disabled=$('export').disabled=false;
+   notify(r.simulation?'拟合与仿真已完成 · 501 个采样点':'计算完成 · '+Object.keys(vars).length+' 个变量');
+   selectView();
+ }catch(e){markDirty();notify(e.message,true)}
+}
+function selectView(){
+ curve=views[$('view').selectedIndex];if(!curve)return;
+ $('metrics').replaceChildren();
+ for(const [k,v] of curve.stats){
+   const div=document.createElement('div'),name=document.createElement('small'),value=document.createElement('strong');
+   name.textContent=k;value.textContent=v;div.append(name,value);$('metrics').append(div);
+ }
+ $('hint').textContent=curve.hint;draw();
+}
+function draw(pointer){
+ const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio||1;
+ canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);ctx.scale(dpr,dpr);$('tip').style.display='none';
+ if(!curve||w<140)return;
+ const {x,y,unitX,unitY}=curve;
+ let lo=Infinity,hi=-Infinity,x0=Infinity,x1=-Infinity;
+ for(let i=0;i<x.length;i++){lo=Math.min(lo,y[i]);hi=Math.max(hi,y[i]);x0=Math.min(x0,x[i]);x1=Math.max(x1,x[i])}
+ if(x0===x1){x0-=1;x1+=1}
+ if(curve.label==='电容电压'&&hi<=5&&lo>=0){lo=0;hi=5}
+ if(hi===lo){const d=Math.max(1,Math.abs(hi)*0.1);lo-=d;hi+=d}
+ const left=w<450?63:75,right=w-29,top=37,end=h-50;
+ const px=n=>left+(n-x0)/(x1-x0)*(right-left),py=n=>end-(n-lo)/(hi-lo)*(end-top);
+ ctx.font='12px system-ui';ctx.fillStyle='#556d81';ctx.fillText(unitY,17,20);
+ ctx.textAlign='center';ctx.fillText(unitX,(left+right)/2,h-8);
+ const tick=n=>Math.abs(n)<1e-13?'0':Number(n.toPrecision(3)).toString();
+ for(let i=0;i<=5;i++){
+   const v=lo+(hi-lo)*i/5,u=x0+(x1-x0)*i/5;
+   ctx.strokeStyle='#e3eaf0';ctx.beginPath();ctx.moveTo(left,py(v));ctx.lineTo(right,py(v));ctx.moveTo(px(u),top);ctx.lineTo(px(u),end);ctx.stroke();
+   ctx.textAlign='right';ctx.fillText(tick(v),left-10,py(v)+4);
+   ctx.textAlign='center';ctx.fillText(tick(u),px(u),end+19);
+ }
+ ctx.beginPath();ctx.strokeStyle='#1067b6';ctx.lineWidth=2.3;
+ for(let i=0;i<x.length;i++){if(!i)ctx.moveTo(px(x[i]),py(y[i]));else ctx.lineTo(px(x[i]),py(y[i]))}ctx.stroke();
+ const dot=i=>{ctx.beginPath();ctx.arc(px(x[i]),py(y[i]),4.1,0,7);ctx.fillStyle='white';ctx.fill();ctx.stroke()};
+ if(x.length<32)x.forEach((_,i)=>dot(i));
+ if(pointer!==undefined){
+   let k=0;for(let i=1;i<x.length;i++)if(Math.abs(px(x[i])-pointer)<Math.abs(px(x[k])-pointer))k=i;
+   ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(px(x[k]),top);ctx.lineTo(px(x[k]),end);ctx.stroke();ctx.lineWidth=2;dot(k);
+   const tip=$('tip');tip.textContent=unitX+'  '+fmt(x[k])+'\n'+unitY+'  '+fmt(y[k]);
+   tip.style.display='block';tip.style.top=Math.max(4,py(y[k])-60)+'px';tip.style.left=Math.max(4,Math.min(w-tip.offsetWidth-5,px(x[k])+10))+'px';
+ }
+}
+canvas.onpointermove=e=>draw(e.offsetX);canvas.onpointerleave=()=>draw();
+new ResizeObserver(()=>{draw();$('lines').style.maxHeight=$('source').clientHeight+'px';updateLines()}).observe($('source'));
+window.addEventListener('resize',()=>draw());
+$('source').oninput=markDirty;$('source').onscroll=updateLines;
+$('source').onkeydown=e=>{if(e.key==='Enter'&&(e.ctrlKey||e.metaKey)){e.preventDefault();execute()}};
+$('view').onchange=selectView;$('run').onclick=execute;
+$('save').onclick=()=>download(preset+'.m',$('source').value);
+$('export').onclick=()=>download('workspace.json',JSON.stringify(result,null,2));
+$('wave').onclick=()=>download('waveforms.csv',result.waveform);
+$('close').onclick=()=>$('popup').close();
+$('reset').onclick=()=>{drafts[preset]=examples[preset];choose(preset)};
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>choose(b.dataset.preset));
+$('help').onclick=()=>popup('使用说明',[
+'修改示例后点击运行，或按 Ctrl + Enter。','脚本每次从空白工作区运行。切换页签保留草稿。','导入 CSV 需无表头、仅数值，各行列数一致。','导入数据绑定为 data，可使用 data(:,1) 取第一列。','点击变量名称可查看内容，CSV 可单独下载。','','支持实数矩阵、四则、转置、点运算和左除。','函数包括 sin、cos、exp、sqrt、mean 和 linspace。','定义 Rfit 时自动代入固定的 RC 演示模型。','脚本使用 MATLAB 语法子集，数据导入与仿真绑定为 RUAT 功能。','结果不自动保存，请手动导出。'].join('\n'));
+$('load').onclick=()=>$('csv').click();
+$('csv').onchange=async e=>{
+ const f=e.target.files[0];if(!f)return;e.target.value='';
+ if(f.size>4194304||!f.size){notify('请选择不超过 4 MiB 的非空数值 CSV',true);return}
+ fileData=await f.text();examples.input='x = data(:,1);\nsummary = mean(data);\n';drafts.input=examples.input;
+ if(!$('inputTab')){const b=button('CSV',()=>choose('input'));b.id='inputTab';b.className='';b.dataset.preset='input';document.querySelector('nav').append(b)}
+ choose('input');
+};
+WebAssembly.instantiate(engineBytes,{}).then(({instance})=>{engine=instance.exports;choose('fit')}).catch(e=>notify('无法启动 WebAssembly，请用新版浏览器打开下载的文件。'+e.message,true));
+</script></body></html>

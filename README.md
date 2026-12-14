@@ -1,10 +1,37 @@
 # ruat-matlab
 
-用 Rust 自研的轻量级科学计算与系统仿真项目。第一阶段可读入带单位的元件参数，执行显式微分方程，导出波形并自动核对参考点。只使用 Rust 标准库。
+RUAT 0.2 是用 Rust 自研的轻量科学计算与仿真工作区。标量、实矩阵、仿真和验证共用一个数值库。基础命令行仅依赖 Rust 标准库。可选的离线工作区用浏览器显示脚本、矩阵、曲线和检查结果。
 
-**当前范围**　命令行、外部参数表、显式方程、固定步长 RK4、离线报告。尚不支持 MATLAB 的 .m 文件、Simulink 的 .slx 文件、拖拽建模或通用电路网表。
+## 先试一次拟合与仿真
 
-## 运行第一个工程
+在项目根目录执行以下命令，安装 Rust stable 和本机链接工具后即可运行。脚本从五组电流、电压合成数据求出 Rfit，传入电路对应的电阻条目，然后运行 RC 仿真。结果保存在新目录 fitted-rc，打开 report.html 即可查看。输出目录已存在时改用新名称。
+
+```sh
+cargo run --offline --locked --release -- run data/catalog.tsv projects/rc.ruat fitted-rc --bind examples/fit.m R1k Rfit
+```
+
+**离线图形工作区**　安装 WebAssembly 编译目标后，运行构建命令并用浏览器打开 target/RUAT.html。这个独立文件包含 Rust 计算内核和自研界面。无需本地服务器，可编辑和运行脚本，导入 CSV，查看变量，下载波形和 JSON。
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo run --offline --locked --example offline
+```
+
+**命令行工作区**　执行 `cargo run --offline -- repl`，输入矩阵表达式或运行示例。使用 :vars 查看变量，:history 查看历史，:quit 退出。
+
+```matlab
+A = [0 2; 3 4];
+b = [2; 7];
+x = A \ b
+```
+
+- [三种入口和支持的语法](docs/WORKSPACE.md)
+- [MATLAB 对照方案、实测误差和耗时](docs/PARITY.md)
+- [电阻拟合](examples/fit.m) · [线性方程](examples/solve.m) · [衰减振荡](examples/signal.m)
+
+**兼容范围**　目前支持部分实数矩阵脚本、显式微分方程、固定步长 RK4。完整 .m 语言、Simulink 的 .slx 文件、拖拽建模和通用网表求解尚未实现。
+
+## 独立运行方程模型
 
 安装 Rust stable 和本机链接工具。Windows 用户可以在项目根目录双击 [run-demo.cmd](run-demo.cmd)，它会编译、测试三个演示工程并打开 RLC 报告。也可在终端执行以下命令。
 
@@ -34,4 +61,4 @@ rate Vc = I / C
 
 [工程调研](docs/RESEARCH.md) · [分阶段计划](docs/ROADMAP.md) · [MIT 许可证](LICENSE)
 
-阶段 0 已完成调研，阶段 1 已完成最小仿真链路。下一阶段将开发矩阵运算与数学工作区，使计算结果可直接用作仿真参数。
+阶段 0 已完成调研，阶段 1 已完成最小仿真链路，阶段 2 已完成基础数学工作区。下一阶段聚焦模型库、数据来源、版本锁定与参数扫描。

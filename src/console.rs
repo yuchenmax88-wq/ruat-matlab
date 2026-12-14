@@ -1,0 +1,73 @@
+use super::{read, save};
+use ruat::{Matrix, Result, Workspace};
+use std::{
+    ffi::OsString,
+    fs,
+    io::{self, BufRead, Write},
+    path::Path,
+};
+
+pub fn script(path: &Path, data: Option<&OsString>) -> Result<Workspace> {
+    let mut w = Workspace::default();
+    if let Some(csv) = data {
+        w.insert(
+            "data",
+            Matrix::from_csv(&read(Path::new(csv), 4 * 1024 * 1024)?)?,
+        )?;
+    }
+    w.eval(&read(path, 128 * 1024)?)?;
+    Ok(w)
+}
+pub fn calc(args: &[OsString]) -> Result<u8> {
+    if !(2..=4).contains(&args.len()) {
+        return Err("calc SCRIPT.m [NEW_DIRECTORY [INPUT.csv]]".into());
+    }
+    let w = script(Path::new(&args[1]), args.get(3))?;
+    let json = w.json();
+    if let Some(out) = args.get(2) {
+        let dir = Path::new(out);
+        fs::create_dir(dir).map_err(|e| format!("new output directory: {e}"))?;
+        for (i, (name, m)) in w.variables().iter().enumerate() {
+            // Prefix distinguishes case-only names and avoids Windows device names.
+            save(dir, &format!("{i:03}_{name}.csv"), &m.csv())?;
+        }
+        save(dir, "workspace.json", &json)?;
+    }
+    println!("{json}");
+    Ok(0)
+}
+pub fn repl() -> Result<u8> {
+    let mut w = Workspace::default();
+    let mut lines = io::stdin().lock().lines();
+    println!("RUAT    :vars    :history    :clear    :quit");
+    loop {
+        print!(">> ");
+        io::stdout().flush().map_err(|e| e.to_string())?;
+        let Some(line) = lines.next() else { break };
+        let line = line.map_err(|e| e.to_string())?;
+        match line.trim() {
+            "" => continue,
+            ":quit" => break,
+            ":clear" => w = Workspace::default(),
+            ":vars" => {
+                for (name, m) in w.variables() {
+                    println!("{name}  {:?}", m.dims())
+                }
+            }
+            ":history" => {
+                for row in w.history() {
+                    println!("{row}")
+                }
+            }
+            cmd => match w.eval(cmd) {
+                Ok(values) => {
+                    for s in values {
+                        println!("{s}")
+                    }
+                }
+                Err(e) => eprintln!("{e}"),
+            },
+        }
+    }
+    Ok(0)
+}
