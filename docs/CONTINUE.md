@@ -2,13 +2,13 @@
 
 **最短接续指令**　把仓库作为工作目录打开，向 Codex 发送下面这句话。
 
-> 按 AGENTS.md 接续 RUAT。先核对远端开发分支、工作区改动和 docs/PROGRESS.md，再从第一个未完成项继续。按路线图验收，结束前更新进度，告诉我哪些内容已同步到 GitHub。
+> 按 AGENTS.md 接续 RUAT。先核对远端 main、工作区改动和 docs/PROGRESS.md，再从第一个未完成项继续。按路线图验收，结束前更新进度，告诉我哪些内容已同步到 GitHub。
 
-若只想查看进度，可说“只读核对当前版本、最近一次验收和下一步，暂不改代码”。需要上传时，加上“把这次工作和进度一起推送到开发分支并核对提交”。
+若只想查看进度，可说“只读核对当前版本、最近一次验收和下一步，暂不改代码”。需要上传时，加上“把这次已验证的工作和进度一起同步到 main 并核对提交”。
 
-## 1. 找到当前开发分支
+## 1. 核对当前主线
 
-新设备需要 Git、该私有仓库的访问权限，以及能编译 Rust 2024 edition 的稳定工具链和本机链接器。已有克隆可跳过这两行。
+新设备需要 Git、能编译 Rust 2024 edition 的稳定工具链和本机链接器。已有克隆可跳过这两行。
 
 ```sh
 git clone https://github.com/yuchenmax88-wq/rust-matlab.git
@@ -79,7 +79,7 @@ cargo run --offline --locked --example offline
 node validation/offline.mjs
 ```
 
-V0.6.0 的工作台与数据验收见 [V0.6 验收](V06-ACCEPTANCE.md)。复核已验 Windows ZIP 时，解包到新目录，再把原生、科学二维与科学三维脚本指向同一对 `RUAT.Workbench.exe` 和 `ruat.exe`。独立 `RUAT-0.6.0.html` 不在 ZIP 内；不要用历史预览代替任一工件，或把旧版本 CI 当成本版本证据。接续新里程碑时，按[进度页](PROGRESS.md)先建立独立的 V0.7 验收范围。
+V0.6.0 的工作台与数据验收见 [V0.6 验收](V06-ACCEPTANCE.md)。复核已验 Windows ZIP 时，解包到新目录，再把原生、科学二维与科学三维脚本指向同一对 `RUAT.Workbench.exe` 和 `ruat.exe`。独立 `RUAT-0.6.0.html` 不在 ZIP 内；不要用历史预览代替任一工件，或把旧版本 CI 当成本版本证据。当前 V0.7 的同包画布、实时示波和一级子系统验收见 [V0.7 验收](V07-ACCEPTANCE.md)。旧 HTML 和原生画布仍为不同入口。接续 V0.8 时，按[进度页](PROGRESS.md)单独制定拓扑物理范围。
 
 ## 3. 结束会话或换机前
 

@@ -146,7 +146,7 @@ internal sealed partial class Workbench
 
     private bool SupportsGainProperties(DocumentTab doc)
     {
-        return doc.Path!=null&&doc.IsGraph&&doc.WorkspacePatch==null;
+        return doc.NativeCanvas==null&&doc.Path!=null&&doc.IsGraph&&doc.WorkspacePatch==null;
     }
 
     private static GainPage CurrentGains(DocumentTab doc)

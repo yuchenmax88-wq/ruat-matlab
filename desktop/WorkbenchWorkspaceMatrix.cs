@@ -9,10 +9,10 @@ internal sealed partial class Workbench
     private readonly TextBox cellReal=new TextBox(),cellImag=new TextBox();
     private readonly Button stageCell=new Button(),undoCell=new Button();
     private readonly Label selectedCell=new Label();
-    private static bool HasUnsaved(DocumentTab doc){return doc.Dirty||doc.WorkspacePatch!=null;}
+    private static bool HasUnsaved(DocumentTab doc){return doc.Dirty||doc.WorkspacePatch!=null||NativeCanvasUnsaved(doc);}
     private static bool CanStageCell(DocumentTab doc)
     {
-        return doc.Path!=null&&doc.IsGraph&&!doc.HasReference&&doc.HasAttachedWorkspace&&!HasUnsaved(doc);
+        return doc.NativeCanvas==null&&doc.Path!=null&&doc.IsGraph&&!doc.HasReference&&doc.HasAttachedWorkspace&&!HasUnsaved(doc);
     }
 
     private void InstallWorkspaceMatrixControls(SplitterPanel parent)

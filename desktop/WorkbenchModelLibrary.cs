@@ -20,7 +20,7 @@ internal sealed partial class Workbench
 
     protected override bool ProcessCmdKey(ref Message msg,Keys keys)
     {
-        if(HandleSourceHistoryKey(keys)||HandleSourceToolKey(keys)||HandleDraftCheckKey(keys)||HandleWorkspaceKey(keys)||HandleAppearanceKey(keys))return true;
+        if(HandleCanvasHistoryKey(keys)||HandleSourceHistoryKey(keys)||HandleSourceToolKey(keys)||HandleDraftCheckKey(keys)||HandleWorkspaceKey(keys)||HandleAppearanceKey(keys))return true;
         if(keys==(Keys.Control|Keys.L)&&modelLibraryButton.Enabled)
         {
             modelLibraryButton.PerformClick();

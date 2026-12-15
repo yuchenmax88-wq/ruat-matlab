@@ -1,5 +1,7 @@
 # RUAT 验收记录
 
+V0.7.0 的同包桌面、画布、同一 GraphSession 示波、一级子系统和独立 HTML 结果见 [V0.7 验收边界与复现](V07-ACCEPTANCE.md)。本次本地验收时，V0.7.0 的远端 CI 尚待对同一提交核验。以下各版本记录保留原验收时点。
+
 本次验收的 Windows 工件为 RUAT 0.6.0。见 [V0.6 验收边界与复现](V06-ACCEPTANCE.md)：Rust 193 项通过、1 项压力测试未运行；同包复跑 V0.5、科学二维和三维以及原值、刷新和归档专项。本次本地验收时，V0.6.0 的远端 CI 尚待对同一提交核验。历史版本结果单列如下。
 
 RUAT 0.5.0 的 Windows 工作台、CLI 和旧离线网页各自的验证范围见[V0.5 验收边界](V05-ACCEPTANCE.md)。模型工程与独立的 RUAT 原生脚本分开验收。[CI 49329439663](https://github.com/yuchenmax88-wq/rust-matlab/actions/runs/49329439663)仅对应 [V0.4.6 历史提交 `f1076c1`](https://github.com/yuchenmax88-wq/rust-matlab/commit/f1076c13392e231f8994b0c5c5332270a51e9c4e)，不作为 V0.5 证据。历史[补丁记录](PROGRESS.md#v046-补丁范围)和[七组工程的独立参考](ACCEPTANCE.md)保留；复算旧工程使用 `cargo run --locked --offline --example acceptance`。

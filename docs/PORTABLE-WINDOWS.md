@@ -1,4 +1,4 @@
-# Windows x64 · RUAT V0.5 离线便携说明
+# Windows x64 · RUAT 离线便携说明
 
 成品是普通 ZIP，不安装组件、不包含 .NET Runtime 或用户设置，也不是安装器或签名包。已兼容环境需 Windows x64 与 .NET Framework 4.8+。压缩包严格包含五件：`RUAT.Workbench.exe`、`ruat.exe`、`LICENSE.txt`、`README.txt`、`SHA256SUMS.txt`。先完整解压到新目录，从那里打开 Workbench，保留同目录 CLI。清单验的是已知字节，不是数字签名。
 
@@ -27,6 +27,8 @@ $cliSha = (Get-FileHash (Join-Path $app 'ruat.exe') -Algorithm SHA256).Hash
 验收包含编辑、F7 检查、F6 标量、撤销/重做、另存、独立进程重开和同包 CLI 逐点复算。内置例没有独立参考时，CLI 退出码 3 是“未验证”，不是“验证通过”；上面的专项脚本另外使用解析值核对完整轨迹。
 
 对固定的一组程序文件，打包器使用固定成员顺序、相同时间戳和新名写入；可以复做两份 ZIP 并比较 SHA-256。独立编译的 Rust/C# 文件是否逐字节一致是另一个问题，不能由包装结果推出。源清单从明列的 Rust 公共文件、实际 C# 编译清单和九份嵌入工程生成，不需要 Git，现场工程或真实恢复副本不在清单内。
+
+V0.7 的画布、Scope、子系统和保留的科学绘图门禁见 [V0.7 验收](V07-ACCEPTANCE.md)。下面保留复现方法；V0.7 的此次本地验收未新增整包启动计量，不将旧版数据移用为本版实测。
 
 ## 启动与空闲数据
 

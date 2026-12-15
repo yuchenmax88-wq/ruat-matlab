@@ -1,9 +1,13 @@
+#[path = "workbench_canvas.rs"]
+mod canvas;
 #[path = "workbench_contour.rs"]
 mod contour;
 #[path = "workbench_gain.rs"]
 mod gain;
 #[path = "workbench_graph_debug.rs"]
 mod graph_debug;
+#[path = "workbench_live_canvas.rs"]
+mod live_canvas;
 #[path = "workbench_science_processing.rs"]
 mod processing;
 #[path = "workbench_science.rs"]
@@ -29,7 +33,7 @@ use std::{
 };
 use storage::{read, save_new};
 
-const HELP: &str = "ruat workbench inspect FILE [CATALOG]\nruat workbench source FILE [CATALOG]\nruat workbench snapshot FILE [CATALOG]\nruat workbench run FILE [NEW_DIR]\nruat workbench run-legacy MODEL CATALOG [NEW_DIR]\nruat workbench pack MODEL NEW_PROJECT [--catalog PATH] [--workspace PATH] [--reference PATH --evidence PATH] [--view PATH] [--canvas PATH]\nruat workbench save-as FILE NEW_PROJECT\nruat workbench save-edit FILE NEW_PROJECT [--catalog PATH] [--detach-reference]  # edited UTF-8 model from stdin";
+const HELP: &str = "ruat workbench inspect FILE [CATALOG]\nruat workbench source FILE [CATALOG]\nruat workbench snapshot FILE [CATALOG]\nruat workbench run FILE [NEW_DIR]\nruat workbench run-legacy MODEL CATALOG [NEW_DIR]\nruat workbench pack MODEL NEW_PROJECT [--catalog PATH] [--workspace PATH] [--reference PATH --evidence PATH] [--view PATH] [--canvas PATH]\nruat workbench save-as FILE NEW_PROJECT\nruat workbench save-edit FILE NEW_PROJECT [--catalog PATH] [--detach-reference]  # edited UTF-8 model from stdin\nruat workbench session-canvas-check  # .ruaw envelope on stdin\nruat workbench session-canvas-source  # .ruaw envelope in; framed UTF-8 canvas out\nruat workbench session-canvas-save NEW.ruaw [--detach-reference]  # byte length, LF, envelope, then canvas on stdin; 0 LF for a new project\nruat workbench session-canvas-draft NEW.canvas  # raw UTF-8 draft on stdin, structure only\nruat workbench session-hierarchy-source  # checked v2 Canvas inside .ruaw on stdin\nruat workbench session-hierarchy-save NEW.ruaw [--detach-reference]  # byte length, LF, old envelope, then v2 Canvas on stdin; 0 LF for a new project\nruat workbench live-canvas  # one local worker; ruat-canvas/1 ID LENGTH then UTF-8 payload on stdin";
 
 fn open(file: &Path, catalog: Option<&Path>) -> Result<EngineeringProject> {
     let data = read(file, MAX_BYTES)?;
@@ -135,6 +139,11 @@ fn session(action: &str, tail: &[OsString]) -> Result<u8> {
         }
         ("session-source", []) => to_stdout(p.source().as_bytes()),
         ("session-source-framed", []) => {
+            if p.hierarchy_source().is_some() {
+                return Err(
+                    "P_CANVAS_HIERARCHY_CLIENT this project needs a typed hierarchy client".into(),
+                );
+            }
             // Keep a source BOM off the start of stdout, where a Windows
             // process text reader may consume it as a transport marker.
             to_stdout(format!("ruat-source 1\n{}", p.source()).as_bytes())
@@ -253,6 +262,20 @@ pub(crate) fn execute(args: &[OsString]) -> Result<u8> {
     }
     if action == "science-legacy" {
         return science::execute_legacy(tail);
+    }
+    if matches!(
+        action,
+        "session-canvas-check"
+            | "session-hierarchy-source"
+            | "session-hierarchy-save"
+            | "session-canvas-source"
+            | "session-canvas-save"
+            | "session-canvas-draft"
+    ) {
+        return canvas::execute(action, tail);
+    }
+    if action == "live-canvas" {
+        return Ok(live_canvas::execute(tail));
     }
     if matches!(action, "session-script-run" | "session-script-save") {
         return script::execute(action, tail);

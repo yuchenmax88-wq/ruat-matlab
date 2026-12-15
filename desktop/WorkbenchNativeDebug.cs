@@ -65,7 +65,7 @@ internal sealed partial class Workbench
     private void RefreshNativeDebug(DocumentTab doc)
     {
         bool owns=OwnsDebug(doc);
-        debugStart.Enabled=!busy&&doc.Path!=null&&doc.IsGraph&&doc.WorkspacePatch==null&&(liveDebug==null||owns);
+        debugStart.Enabled=!busy&&doc.NativeCanvas==null&&doc.Path!=null&&doc.IsGraph&&doc.WorkspacePatch==null&&(liveDebug==null||owns);
         debugStep.Enabled=debugContinue.Enabled=!busy&&owns&&liveDebug.Status=="paused";
         debugPause.Enabled=owns&&liveDebug.Continuing&&!liveDebug.PauseRequested;
         debugStop.Enabled=owns;
@@ -148,7 +148,7 @@ internal sealed partial class Workbench
     private async Task StartNativeDebug()
     {
         var doc=Active;
-        if(!doc.IsGraph||doc.WorkspacePatch!=null||(liveDebug!=null&&liveDebug.Owner!=doc))return;
+        if(doc.NativeCanvas!=null||!doc.IsGraph||doc.WorkspacePatch!=null||(liveDebug!=null&&liveDebug.Owner!=doc))return;
         string text=doc.Editor.Text;
         if(engine.Utf8.GetByteCount(text)>DebugGraphWorker.SourceLimit)
         {

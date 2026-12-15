@@ -236,6 +236,7 @@ internal sealed partial class Workbench
     private bool OpenCompletion(DocumentTab doc)
     {
         DismissCompletion();
+        if(doc.NativeCanvas!=null)return false;
         var offer=FindCompletion(doc);
         if(offer==null)return false;
         while(completionMenu.Items.Count>0)

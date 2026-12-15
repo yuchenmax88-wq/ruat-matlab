@@ -20,6 +20,7 @@ src/data/time.rs
 src/database.rs
 src/diagnostic.rs
 src/engineering_project/binding_view.rs
+src/engineering_project/canvas.rs
 src/engineering_project/evidence.rs
 src/engineering_project/mod.rs
 src/engineering_project/science.rs
@@ -32,6 +33,12 @@ src/graph/numerics.rs
 src/graph/properties.rs
 src/graph/runtime.rs
 src/graph/tests.rs
+src/graph_document.rs
+src/graph_document/duplicate.rs
+src/graph_document/subsystem.rs
+src/graph_document/subsystem/authoring.rs
+src/graph_document/subsystem/codec.rs
+src/graph_edit/session.rs
 src/lib.rs
 src/limits.rs
 src/main.rs
@@ -47,11 +54,15 @@ src/solver.rs
 src/sparse.rs
 src/units.rs
 src/validation.rs
+src/workbench_canvas.rs
 src/workbench_cli.rs
 src/workbench_contour.rs
 src/workbench_gain.rs
 src/workbench_graph_debug.rs
+src/workbench_hierarchy_authoring.rs
+src/workbench_hierarchy_live.rs
 src/workbench_legacy_science.rs
+src/workbench_live_canvas.rs
 src/workbench_science.rs
 src/workbench_science_processing.rs
 src/workbench_science_project.rs

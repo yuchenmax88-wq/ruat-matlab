@@ -177,7 +177,44 @@ fn schedule(blocks: &[Block], sources: &[Vec<(usize, usize)>]) -> Result<Vec<usi
     Ok(order)
 }
 
+// A block's declared arity does not depend on its neighbors or the solver.
+pub(crate) fn declared_port_counts(
+    id: &str,
+    kind: &str,
+    unit: &str,
+    args: &[&str],
+) -> Result<(usize, usize)> {
+    let block = Block::new(id, kind, unit, args)?;
+    Ok((block.desc.inputs.len(), block.desc.outputs.len()))
+}
+
+/// Reuse the compiler's primitive port declaration without inventing a
+/// second unit/type/arity table for composite editors.
+pub(crate) fn declared_port(
+    id: &str,
+    kind: &str,
+    unit: &str,
+    args: &[&str],
+    output: bool,
+    index: usize,
+) -> Result<Port> {
+    let block = Block::new(id, kind, unit, args)?;
+    let ports = if output {
+        &block.desc.outputs
+    } else {
+        &block.desc.inputs
+    };
+    ports
+        .get(index)
+        .copied()
+        .ok_or_else(|| "G_PORT primitive port index out of range".into())
+}
+
 impl Graph {
+    /// The runtime waveform sinks in exactly the order GraphSession emits them.
+    pub fn waveform_descriptions(&self) -> impl Iterator<Item = &Description> {
+        self.sinks.iter().map(|&i| &self.blocks[i].desc)
+    }
     pub fn blocks(&self) -> impl Iterator<Item = &Description> {
         self.order.iter().map(|&i| &self.blocks[i].desc)
     }

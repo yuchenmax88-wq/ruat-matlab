@@ -5,6 +5,7 @@ pub mod control;
 pub mod data;
 pub mod diagnostic;
 pub mod graph;
+pub mod graph_document;
 pub mod limits;
 pub mod ode;
 mod signal;

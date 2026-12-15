@@ -200,8 +200,7 @@ fn science_cli_scope_preserves_workbench_without_exposing_later_features() {
     let workbench_help = status(cli(&["workbench", "help"], None), 0);
     assert!(help.contains("ruat workbench help"));
     assert!(workbench_help.contains("ruat workbench inspect"));
-    // Opaque attachments remain accepted by pack without exposing a Canvas
-    // editor or interpreting any attachment payload.
+    // Packing opaque attachments still does not interpret their payload.
     assert!(workbench_help.contains("[--canvas PATH]"));
     let archive = compile(MINIMAL).encode();
     for command in [
@@ -224,7 +223,7 @@ fn science_cli_scope_preserves_workbench_without_exposing_later_features() {
     let script = status(cli(&["workbench", "session-script-run"], Some("A=2;")), 0);
     assert!(script.contains(r#""status":"computed""#));
     assert!(script.contains(r#""data":[2]"#));
-    for command in ["canvas", "physics"] {
+    for command in ["canvas", "physics", "mat4"] {
         assert!(
             !help
                 .lines()
@@ -234,9 +233,23 @@ fn science_cli_scope_preserves_workbench_without_exposing_later_features() {
         assert!(body.contains(r#""status":"error""#), "{command}: {body}");
     }
     for command in [
-        "live-canvas",
-        "session-canvas",
         "session-canvas-check",
+        "session-canvas-source",
+        "session-canvas-save",
+        "session-canvas-draft",
+        "live-canvas",
+    ] {
+        assert!(workbench_help.contains(&format!("ruat workbench {command} ")));
+    }
+    let canvas = status(
+        cli(&["workbench", "session-canvas-check"], Some(&archive)),
+        0,
+    );
+    assert!(canvas.contains(r#""status":"absent""#), "{canvas}");
+    for command in [
+        "session-canvas",
+        "session-canvas-html",
+        "session-canvas-subsystem",
         "session-science-project-open",
     ] {
         assert!(!workbench_help.contains(&format!("ruat workbench {command} ")));

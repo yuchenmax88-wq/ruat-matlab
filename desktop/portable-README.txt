@@ -50,11 +50,26 @@ or read archived sources. The tested optical-fibre grid renders 3D at 8,192
 cells and falls back to 2D at 8,704 cells; this is not a general size or speed
 guarantee.
 
-This package is not an installer and does not include the graphical Canvas,
-a MATLAB file adapter, or topology-based physics previews. A compatible
-source model and supported graph debugger are separate features, not a
-generic MATLAB runtime or unrestricted script debugger. The separate offline
-workspace HTML can be built from the source release; it is not in this ZIP.
+Native Canvas and Scope
+-----------------------
+Open a clean supported signal graph and select Edit Canvas, or start with
+New Canvas. Move blocks, connect ports, edit supported parameters and
+duplicate selected blocks. A saved .ruaw retains the supported layout and
+connections. Use Scope for actual computed signal values and plots. The
+same run supports pause, continue, single-step and completed-trace export.
+
+Typed subsystems are one level deep. Group supports one eligible primitive
+with one inlet and one outlet; review every crossing wire before confirming.
+Place another instance by explicitly choosing a typed source and the exact
+existing root wire to replace. Each instance has its own runtime state.
+The current worker can undo and redo its latest verified placement while
+the exact layout still matches. Group does not migrate an existing stored
+v1 Canvas; Undo does not cross from hierarchy back to a flat draft.
+
+This ZIP contains no browser Canvas, nested subsystem authoring, subsystem
+events, MATLAB/Simulink file adapter or topology-based physics module.
+The separate offline workspace HTML is not inside this ZIP. The original
+source editor and supported graph debugger remain separate workflow choices.
 
 Local state is stored separately from the unpacked folder:
 - Source recovery: %LOCALAPPDATA%\RUAT\Workbench\Drafts\v1

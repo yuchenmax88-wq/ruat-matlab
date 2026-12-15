@@ -35,6 +35,7 @@ internal sealed partial class Workbench : Form
         buttons.Controls.AddRange(new Control[] { open, save, run, export });
         InstallModelLibrary(buttons);
         InstallScriptButton(buttons);
+        InstallNativeCanvas(buttons);
         state.Dock = DockStyle.Bottom; state.Height = 28; state.Padding = new Padding(8, 4, 0, 0);
         state.Text = "Open a versioned project or a source model.";
         var root = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1, SplitterWidth = 6 };
@@ -85,12 +86,16 @@ internal sealed partial class Workbench : Form
         {
             if(e.CloseReason==CloseReason.WindowsShutDown || e.CloseReason==CloseReason.TaskManagerClosing)
             {
-                foreach(var doc in documents)if(doc.Dirty)PersistDraft(doc,true);
+                foreach(var doc in documents)if(doc.NativeCanvas==null&&doc.Dirty)PersistDraft(doc,true);
                 return;
             }
             if(busy || !CloseAllDocuments(AskDeparture)) e.Cancel=true;
         };
-        Disposed+=(o,e)=>{draftTimer.Dispose();CancelArchiveRead();if(archiveController!=null)archiveController.Dispose();};
+        Disposed+=(o,e)=>{
+            draftTimer.Dispose();CancelArchiveRead();
+            if(archiveController!=null)archiveController.Dispose();
+            foreach(var doc in documents)RetireNativeCanvas(doc);
+        };
         DescribeRecovery(Active,null);
         RefreshControls();
     }
@@ -114,22 +119,25 @@ internal sealed partial class Workbench : Form
         var doc=Active;
         bool editable=!busy||allowTabDuringRequest;
         open.Enabled=!busy; modelLibraryButton.Enabled=!busy;
-        save.Enabled=!busy&&(doc.Path!=null||doc.Archive!=null);
-        run.Enabled=!busy&&doc.Path!=null&&(doc.IsScript||!HasUnsaved(doc));
-        export.Enabled=!busy&&doc.Path!=null&&!doc.IsScript&&!HasUnsaved(doc);
+        save.Enabled=!busy&&(doc.NativeCanvas==null?(doc.Path!=null||doc.Archive!=null):
+            !doc.NativeCanvas.Document.Busy&&CanSaveCanvasProject(doc.NativeCanvas));
+        run.Enabled=!busy&&doc.Path!=null&&doc.Archive==null&&LegacyFrozenProjectAvailable(doc)&&(doc.IsScript||!HasUnsaved(doc));
+        export.Enabled=!busy&&doc.Path!=null&&doc.Archive==null&&!doc.IsScript&&LegacyFrozenProjectAvailable(doc)&&!HasUnsaved(doc);
         ShowScriptControls(doc);
-        recovery.Enabled=!busy&&doc.Path!=null&&drafts.Enabled&&doc.WorkspacePatch==null;
-        checkDraftButton.Enabled=!busy&&doc.Path!=null&&!doc.IsScript;
+        recovery.Enabled=!busy&&doc.Path!=null&&drafts.Enabled&&doc.WorkspacePatch==null&&doc.NativeCanvas==null;
+        checkDraftButton.Enabled=!busy&&doc.Path!=null&&!doc.IsScript&&doc.NativeCanvas==null;
         RefreshWorkspaceControls(doc);
         RefreshBindingControls(doc);
         RefreshGainControls();
         RefreshNativeDebug(doc);
         documentTabs.Enabled=editable;
-        closeTabButton.Enabled=editable&&documents.Contains(doc);
-        foreach(var d in documents)d.Editor.ReadOnly=!editable||d.Archive!=null||d.WorkspacePatch!=null;
+        closeTabButton.Enabled=editable&&documents.Contains(doc)&&(doc.NativeCanvas==null||!doc.NativeCanvas.Document.Busy);
+        foreach(var d in documents)d.Editor.ReadOnly=!editable||d.Archive!=null||d.WorkspacePatch!=null||d.NativeCanvas!=null;
         RefreshSourceHistoryControls();
+        if(doc.NativeCanvas!=null)undoTabButton.Enabled=redoTabButton.Enabled=false;
         RefreshSourceToolsControls(doc);
         RefreshScienceControls();
+        RefreshNativeCanvasCommands();
     }
 
     private async Task Ui(Func<Task> action,bool whileRunning=false)
@@ -157,7 +165,7 @@ internal sealed partial class Workbench : Form
 
     private async Task OpenDialog()
     {
-        using(var dialog=new OpenFileDialog {Title=Caption("Open RUAT project, model or script","打开 RUAT 工程、模型或脚本"),Filter=Caption("RUAT files|*.ruaw;*.ruat;*.graph;*.m;*.rusp|All files|*.*","RUAT 文件|*.ruaw;*.ruat;*.graph;*.m;*.rusp|所有文件|*.*"),CheckFileExists=true})
+        using(var dialog=new OpenFileDialog {Title=Caption("Open RUAT project, model or script","打开 RUAT 工程、模型或脚本"),Filter=Caption("RUAT files|*.ruaw;*.ruat;*.graph;*.m;*.rusp;*.canvas|All files|*.*","RUAT 文件|*.ruaw;*.ruat;*.graph;*.m;*.rusp;*.canvas|所有文件|*.*"),CheckFileExists=true})
         {
             if(dialog.ShowDialog(this)==DialogResult.OK)await OpenWorkbenchInput(dialog.FileName);
         }
@@ -167,6 +175,7 @@ internal sealed partial class Workbench : Form
     {
         if(ScienceArchivePath(path))await OpenScienceArchive(path);
         else if(ScriptPath(path))await OpenScript(path);
+        else if(CanvasPathSuffix(path))await OpenIndependentCanvas(path);
         else await OpenProject(path,null,true);
     }
 
@@ -187,9 +196,8 @@ internal sealed partial class Workbench : Form
         if(ScienceArchivePath(path)||replacing!=null&&replacing.Archive!=null)
             throw new InvalidOperationException("A scientific archive is not a model editor input.");
         if(ScriptPath(path))throw new InvalidOperationException("An independent script is not an engineering project.");
-        if(String.Equals(Path.GetExtension(path),".canvas",StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException(Caption("RUAT Workbench opens .ruaw, .graph or .ruat files, not standalone .canvas drafts.",
-                "RUAT 工作台可打开 .ruaw、.graph 或 .ruat，不打开独立 .canvas 草稿。"));
+        if(CanvasPathSuffix(path)||replacing!=null&&replacing.NativeCanvas!=null)
+            throw new InvalidOperationException("Open a .canvas in the native Canvas editor; do not replace a Canvas through the model editor.");
         if (chosenCatalog == null && HasLegacyHeader(path))
         {
             if (!allowPrompt) throw new InvalidOperationException("ruat 1 requires its catalog.");
@@ -217,6 +225,9 @@ internal sealed partial class Workbench : Form
         if(info.Code!=0)throw new InvalidDataException(info.Text.Trim());
         const string sourcePrefix="ruat-source 1\n";
         var raw=await engine.Request(new[]{"session-source-framed"},captured.Text);
+        if(RequiresHierarchyClient(raw.Code,raw.Text))
+            return await OpenNativeHierarchyProject(path,chosenCatalog,replacing,captured.Text,JsonView.Parse(info.Text),
+                info.Text,key,bytes);
         if(raw.Code!=0)throw new InvalidDataException(raw.Text.Trim());
         if(!raw.Text.StartsWith(sourcePrefix,StringComparison.Ordinal))
             throw new InvalidDataException("Unexpected raw source framing. Keep the desktop and Rust builds together.");
@@ -236,6 +247,7 @@ internal sealed partial class Workbench : Form
     {
         if(Active.Archive!=null){await ChooseScienceArchiveSave();return;}
         if(Active.IsScript){await SaveScriptDialog();return;}
+        if(Active.NativeCanvas!=null){await ChooseNativeCanvasSave(Active,Active.NativeCanvas,false);return;}
 
         using (var dialog = new SaveFileDialog {
             Filter = Caption("RUAT engineering project|*.ruaw","RUAT 工程|*.ruaw"), DefaultExt = "ruaw", AddExtension = true,
@@ -257,7 +269,9 @@ internal sealed partial class Workbench : Form
     {
         var doc=Active;
         dest=Path.GetFullPath(dest);
-        if(doc.Path==null||doc.IsScript||doc.Archive!=null||ScienceArchivePath(dest))throw new InvalidOperationException("Save a model as a new .ruaw project, not a .rusp.");
+        if(doc.NativeCanvas!=null)throw new InvalidOperationException("Use native Canvas Save Project As for this tab.");
+        if(doc.Path==null||doc.IsScript||doc.Archive!=null||ScienceArchivePath(dest)||CanvasPathSuffix(dest))
+            throw new InvalidOperationException("Save a model as a new .ruaw project, not a .rusp or .canvas.");
 
         if(documents.Exists(other=>other!=doc&&String.Equals(other.Path,dest,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("That path already has an open tab.");
@@ -320,7 +334,8 @@ internal sealed partial class Workbench : Form
     internal async Task<IDictionary<string,object>> RunProject(string folder)
     {
         var doc=Active;
-        if(doc.Path==null||doc.IsScript||HasUnsaved(doc))throw new InvalidOperationException("Save a validated project document before computing.");
+        if(doc.Path==null||doc.Archive!=null||doc.IsScript||!LegacyFrozenProjectAvailable(doc)||HasUnsaved(doc))
+            throw new InvalidOperationException("Save a validated project document before computing.");
         long revision=doc.Revision;
         var args=new List<string>{"session-run"};
         if(folder!=null)args.Add(folder);
@@ -478,7 +493,10 @@ internal static class Program
             args[0]=="--self-test-draft"||args[0]=="--self-test-model-library"||args[0]=="--self-test-tabs"||
             args[0]=="--self-test-diagnostics"||args[0]=="--self-test-workspace"||args[0]=="--self-test-source"||
             args[0]=="--self-test-database"||args[0]=="--self-test-layout"||args[0]=="--self-test-debug"||
-            args[0]=="--self-test-appearance"||args[0]=="--self-test-source-history"||args[0]=="--self-test-gain"||args[0]=="--self-test-script"||args[0]=="--self-test-categories"||args[0]=="--self-test-histogram"||args[0]=="--self-test-scatter"||args[0]=="--self-test-xlsx"||args[0]=="--self-test-overlay"||args[0]=="--self-test-mapped-table"||args[0]=="--self-test-narrow-figure"||args[0]=="--self-test-fiber-svg"||args[0]=="--self-test-fiber-png"||args[0]=="--self-test-fiber-contour"||args[0]=="--self-test-fiber-heatmap"||args[0]=="--self-test-fiber-surface"||args[0]=="--self-test-legacy-science"||args[0]=="--self-test-science");
+            args[0]=="--self-test-appearance"||args[0]=="--self-test-source-history"||args[0]=="--self-test-gain"||args[0]=="--self-test-script"||args[0]=="--self-test-categories"||args[0]=="--self-test-histogram"||args[0]=="--self-test-scatter"||args[0]=="--self-test-xlsx"||args[0]=="--self-test-overlay"||args[0]=="--self-test-mapped-table"||args[0]=="--self-test-narrow-figure"||args[0]=="--self-test-fiber-svg"||args[0]=="--self-test-fiber-png"||args[0]=="--self-test-fiber-contour"||args[0]=="--self-test-fiber-heatmap"||args[0]=="--self-test-fiber-surface"||args[0]=="--self-test-legacy-science"||args[0]=="--self-test-science"||
+            args[0]=="--self-test-native-canvas"||args[0]=="--self-test-native-canvas-reopen"||
+            args[0]=="--self-test-native-canvas-live"||args[0]=="--self-test-native-canvas-duplicate"||
+            args[0]=="--self-test-native-canvas-duplicate-reopen");
         if(!test&&args.Length!=0&&args[0].StartsWith("--",StringComparison.Ordinal))return 2;
         try
         {
@@ -638,6 +656,31 @@ internal static class Program
                                 window.SelfTestDraft(args[1],args[2],args[3],args[4]);break;
                             default:return 2;
                         }
+                    }
+                    else if (args[0]=="--self-test-native-canvas")
+                    {
+                        if(args.Length!=2||!Directory.Exists(args[1]))return 2;
+                        window.SelfTestNativeCanvas(args[1]);
+                    }
+                    else if (args[0]=="--self-test-native-canvas-reopen")
+                    {
+                        if(args.Length!=4||!Directory.Exists(args[3]))return 2;
+                        window.SelfTestNativeCanvasReopen(args[1],args[2],args[3]);
+                    }
+                    else if (args[0]=="--self-test-native-canvas-live")
+                    {
+                        if(args.Length!=3||!Directory.Exists(args[2]))return 2;
+                        window.SelfTestNativeCanvasLive(args[1],args[2]);
+                    }
+                    else if (args[0]=="--self-test-native-canvas-duplicate")
+                    {
+                        if(args.Length!=2||!Directory.Exists(args[1]))return 2;
+                        window.SelfTestNativeCanvasDuplicate(args[1]);
+                    }
+                    else if (args[0]=="--self-test-native-canvas-duplicate-reopen")
+                    {
+                        if(args.Length!=4||!Directory.Exists(args[3]))return 2;
+                        window.SelfTestNativeCanvasDuplicateReopen(args[1],args[2],args[3]);
                     }
                     else if (args[0]=="--measure")
                     {

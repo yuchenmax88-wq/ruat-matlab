@@ -1,8 +1,10 @@
 //! Source-preserving, versioned engineering project envelope. Pure parsing
 //! and simulation: no paths, file or process access in the Rust engine.
 mod binding_view;
+mod canvas;
 mod evidence;
 mod science;
+pub use canvas::CanvasCheck;
 pub use evidence::{CheckReport, Evidence, Reference, ReferenceStatus};
 pub use science::{MAX_SCIENCE_PROJECT_BYTES, SCIENCE_PROJECT_HEADER, ScienceProject};
 
@@ -214,9 +216,11 @@ pub struct EngineeringProject {
     engine: Engine,
     workspace: Option<Workspace>,
     reference: Option<Reference>,
+    hierarchy: bool,
 }
 impl EngineeringProject {
     pub fn compile(assets: SourceAssets) -> Result<Self> {
+        let hierarchy = canvas::validate_hierarchy(&assets)?;
         let source = assets.get(Asset::Model).ok_or("missing model asset")?;
         let (kind, engine) =
             source_engine(source, assets.get(Asset::Catalog)).map_err(|issue| issue.detail)?;
@@ -244,6 +248,7 @@ impl EngineeringProject {
             engine,
             workspace,
             reference,
+            hierarchy,
         })
     }
     pub fn open(bytes: &str) -> Result<Self> {
@@ -279,6 +284,9 @@ impl EngineeringProject {
     /// does not run the model, check comparison evidence, update the canvas,
     /// modify the loaded snapshot or grant Save As permission.
     pub fn check_draft(&self, source: &str) -> std::result::Result<(), SourceDiagnostic> {
+        if self.hierarchy {
+            return Err("P_CANVAS_HIERARCHY_CLIENT use the typed hierarchy instead of editing its projected Model".into());
+        }
         Asset::Model.validate(source)?;
         let (_, engine) = source_engine(source, self.assets.get(Asset::Catalog))?;
         if let Engine::Locked(project) = engine
@@ -292,6 +300,9 @@ impl EngineeringProject {
     /// Source edits never silently retain an old reference as if applicable
     /// to the new model. Either refuse or explicitly detach the stale pair.
     pub fn with_source(&self, source: String, detach_reference: bool) -> Result<Self> {
+        if self.hierarchy {
+            return Err("P_CANVAS_HIERARCHY_CLIENT the projected Model is read-only".into());
+        }
         if source == self.source() {
             return Self::open(&self.encode());
         }
@@ -399,6 +410,11 @@ impl EngineeringProject {
         )
     }
     pub fn run(&self) -> Result<Computation> {
+        // Recompute the canonical projection before running, not a hash or a
+        // comparison of sampled results. All archive-run routes share this.
+        if self.hierarchy && !canvas::validate_hierarchy(&self.assets)? {
+            return Err("P_CANVAS_HIERARCHY missing verified typed hierarchy".into());
+        }
         let (waves, engine_result, point_checks) = match &self.engine {
             Engine::Graph(g) => {
                 let r = g.run()?;

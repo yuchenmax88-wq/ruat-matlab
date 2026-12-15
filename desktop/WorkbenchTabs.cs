@@ -14,6 +14,7 @@ internal sealed partial class Workbench
         internal bool Dirty, HasReference, IsGraph, IsScript;
         internal ScienceDocument Science=new ScienceDocument();
         internal ScienceProjectTab<ScienceLegacy> Archive;
+        internal NativeCanvasHost NativeCanvas;
         internal long Revision;
         internal DraftCheck SourceCheck;
         internal long? CheckPendingAt;
@@ -106,6 +107,20 @@ internal sealed partial class Workbench
             doc.Page.ToolTipText=doc.Archive.SavedPath??Caption("Frozen in memory, not saved","已冻结在内存中，尚未保存");
             return;
         }
+        if(doc.NativeCanvas!=null&&doc.NativeCanvas.Document.Origin==NativeCanvasOrigin.StagedHierarchy&&doc.Path==null)
+        {
+            doc.Page.Text=Caption("Untitled hierarchy","未命名层级")+(HasUnsaved(doc)?" *":"");
+            doc.Page.ToolTipText=Caption("Unsaved typed hierarchy","未保存的类型化层级");
+            return;
+        }
+        if(doc.NativeCanvas!=null&&doc.NativeCanvas.Document.Origin!=NativeCanvasOrigin.FrozenProject&&
+            doc.NativeCanvas.Document.Origin!=NativeCanvasOrigin.StagedHierarchy)
+        {
+            string draft=doc.NativeCanvas.Document.DraftPath;
+            doc.Page.Text=(draft==null?Caption("Untitled Canvas","未命名画布"):Path.GetFileName(draft))+(HasUnsaved(doc)?" *":"");
+            doc.Page.ToolTipText=draft??Caption("Independent native Canvas draft","独立原生画布草稿");
+            return;
+        }
         string caption=Path.GetFileName(doc.Path);
         if(documents.Exists(other=>other!=doc&&String.Equals(Path.GetFileName(other.Path),caption,StringComparison.OrdinalIgnoreCase)))
         {
@@ -122,13 +137,14 @@ internal sealed partial class Workbench
     }
 
     private void ApplyOpenedDocument(DocumentTab doc,string path,string catalog,string envelope,string raw,
-        IDictionary<string,object> inspection,string inspectedJson,string key,string digest,int byteCount,bool script=false)
+        IDictionary<string,object> inspection,string inspectedJson,string key,string digest,int byteCount,bool script=false,
+        NativeCanvasHost incomingHierarchy=null)
     {
         if(doc!=null&&doc.Archive!=null)throw new InvalidOperationException("Cannot replace a scientific archive with a model.");
-        bool created=doc==null;
+        bool created=doc==null||incomingHierarchy!=null;
         if(created)
         {
-            doc=new DocumentTab();
+            if(doc==null)doc=new DocumentTab();
             ConfigureText(doc.Editor,false);
             doc.Editor.Revision=()=>doc.Revision;
             doc.Editor.HistoryStateChanged+=()=>{if(!Disposing&&!IsDisposed&&doc==Active)RefreshSourceHistoryControls();};
@@ -170,6 +186,7 @@ internal sealed partial class Workbench
         finally { syncing=wasSyncing; }
         if(created)
         {
+            if(incomingHierarchy!=null)InstallTabCanvas(doc,incomingHierarchy,true);
             documents.Add(doc);
             documentTabs.TabPages.Add(doc.Page);
             documentTabs.SelectedTab=doc.Page;
@@ -190,6 +207,7 @@ internal sealed partial class Workbench
             displayed.RecoveryMessage=recoveryState.Text;
             displayed.Channel=channels.SelectedIndex;
         }
+        if(displayed!=null&&displayed!=doc&&displayed.NativeCanvas!=null)LoseHierarchyFocus(displayed.NativeCanvas);
         if(pendingScript!=null&&pendingScript.Owner!=doc)
             CancelScriptRun(pendingScript.Owner,true);
         ArchiveDocumentChanged(doc);
@@ -212,6 +230,7 @@ internal sealed partial class Workbench
             output.Text=doc.Console??"";
             RefreshDocumentCaption();
             if(doc.Archive!=null)RecoveryNote(doc,Caption("Science archive: no source draft recovery.","科学工程不使用源文件草稿恢复。"));
+            else if(doc.NativeCanvas!=null)PresentNativeCanvas(doc);
             else DescribeRecovery(doc,doc.RecoveryMessage);
         }
         finally { syncing=wasSyncing; }
@@ -310,8 +329,32 @@ internal sealed partial class Workbench
         if(doc==Active)PresentResult(doc);
     }
 
+    private static bool NeedsCanvasDeparture(DocumentTab doc)
+    {
+        var host=doc.NativeCanvas;
+        return host!=null&&(host.Document.Origin==NativeCanvasOrigin.FrozenProject||
+            host.Document.Origin==NativeCanvasOrigin.StagedHierarchy)&&host.Document.HasUnpublishedCanvas;
+    }
+
     private Departure AskDeparture(DocumentTab doc)
     {
+        if(doc.NativeCanvas!=null)
+        {
+            if(doc.NativeCanvas.Document.IsHierarchy)
+            {
+                var answerHierarchy=MessageBox.Show(this,Caption("Discard unpublished hierarchy changes? Cancel to return to root and save a new .ruaw.",
+                    "丢弃未另存的层级修改？取消后可返回根视图另存新的 .ruaw。"),Caption("Hierarchy changes","层级修改"),
+                    MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+                return answerHierarchy==DialogResult.OK?Departure.Discard:Departure.Cancel;
+            }
+            string prompt=NativeCanvasUnsaved(doc)?Caption("Close and discard the unpublished inputs or unsaved Canvas draft? Cancel to save a draft or a new project first.",
+                "关闭并放弃未提交输入或未保存画布？可取消，先另存草稿或新工程。"):
+                Caption("A separate draft is saved, but the old project does not include it. Close without publishing a new project?",
+                "独立草稿已另存，旧工程不包含这些改动。仍关闭而不另存新工程？");
+            var answerCanvas=MessageBox.Show(this,prompt,Caption("Canvas changes","画布改动"),MessageBoxButtons.OKCancel,
+                MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+            return answerCanvas==DialogResult.OK?Departure.Discard:Departure.Cancel;
+        }
         if(doc.Archive!=null)
         {
             var choice=MessageBox.Show(this,Caption("Discard the unsaved scientific project? No automatic archive was saved.",
@@ -337,6 +380,7 @@ internal sealed partial class Workbench
 
     private bool FinalizeDeparture(DocumentTab doc,Departure action)
     {
+        if(doc.NativeCanvas!=null)return action==Departure.Discard; // never delete files or text recovery
         if(doc.Archive!=null)return action==Departure.Discard;
         if(doc.WorkspacePatch!=null)return action==Departure.Discard;
         if(!doc.Dirty)return true;
@@ -353,8 +397,8 @@ internal sealed partial class Workbench
 
     private bool TryCloseTab(DocumentTab doc,Func<DocumentTab,Departure> decide)
     {
-        if(!documents.Contains(doc) || (busy&&!allowTabDuringRequest))return false;
-        if((HasUnsaved(doc)||NeedsScienceDeparture(doc))&&!FinalizeDeparture(doc,decide(doc)))return false;
+        if(!documents.Contains(doc) || (busy&&!allowTabDuringRequest)||(doc.NativeCanvas!=null&&doc.NativeCanvas.Document.Busy))return false;
+        if((HasUnsaved(doc)||NeedsScienceDeparture(doc)||NeedsCanvasDeparture(doc))&&!FinalizeDeparture(doc,decide(doc)))return false;
         if(archiveController!=null)archiveController.Close(doc.Id);
         CancelScienceRevision(doc);
         CancelScriptRun(doc,false); doc.Revision++; doc.DraftDue=null;
@@ -362,6 +406,7 @@ internal sealed partial class Workbench
         InvalidateWorkspace(doc);
         InvalidateGainProperties(doc);
         InvalidateNativeDebug(doc);
+        RetireNativeCanvas(doc);
         documents.Remove(doc);
         documentTabs.TabPages.Remove(doc.Page);
         doc.Page.Dispose();
@@ -373,10 +418,11 @@ internal sealed partial class Workbench
     private bool CloseAllDocuments(Func<DocumentTab,Departure> decide)
     {
         // Resolve every Cancel first, before removing any recovery record.
+        if(documents.Exists(doc=>doc.NativeCanvas!=null&&doc.NativeCanvas.Document.Busy))return false;
         var actions=new List<KeyValuePair<DocumentTab,Departure>>();
         foreach(var doc in documents)
         {
-            if(!HasUnsaved(doc)&&!NeedsScienceDeparture(doc))continue;
+            if(!HasUnsaved(doc)&&!NeedsScienceDeparture(doc)&&!NeedsCanvasDeparture(doc))continue;
             var chosen=decide(doc);
             if(chosen==Departure.Cancel)return false;
             actions.Add(new KeyValuePair<DocumentTab,Departure>(doc,chosen));
