@@ -1,96 +1,60 @@
-# RUAT · Rust 科学计算与仿真
+# RUAT · Rust 科学计算与仿真工作台
 
-**继续开发**　[当前进度与下一步](docs/PROGRESS.md) · [换设备或会话](docs/CONTINUE.md) · [V0.4 至 V2.0 路线图](docs/ROADMAP.md) · [Codex 协作约定](AGENTS.md)
+**用 Rust 在本地完成计算、绘图和工程仿真。** RUAT 将数值脚本、带单位的模型、工程数据和结果保存在可复算的流程里。Windows 原生工作台、命令行和单文件离线工作区共用 Rust 计算内核。运行不需要账号、网络或 MATLAB。
 
-> **RUAT 0.6.0** 在 Windows x64 原生工作台加入科学绘图和原始观测分析。支持普通 CSV、显式列映射的分隔文本和受限 XLSX；可将选定光纤数据冻结为 `.rusp`，移走原文件后离线重开。支持范围、下载文件哈希和复验方式见 [V0.6 验收](docs/V06-ACCEPTANCE.md)。原有工程、工作区、同包 CLI 和独立离线 HTML 保留。
+[快速上手](#快速上手) · [v0.6.0 验收与支持范围](docs/V06-ACCEPTANCE.md) · [当前进度](docs/PROGRESS.md) · [研发路线图](docs/ROADMAP.md) · [MIT 许可证](LICENSE)
 
-RUAT 用 Rust 自研轻量数值和仿真内核。桌面支持多标签、源稿诊断、有限的 Gain 属性与单格矩阵编辑，以及信号图的边界级单步；冻结工作区的单行实标量表达式预览不会修改保存的变量。模型工程与独立的 RUAT 原生脚本分开处理。可在多个标签打开和编辑受限 `.m` 脚本、另存新文件，在明确点击运行后由同一 Rust 工作区计算；打开、恢复和另存都不会执行脚本。运行 `ruat workbench help` 查看工程命令；桌面脚本支持范围见[验收边界](docs/V05-ACCEPTANCE.md)。旧 CLI 和轻量离线网页仍可使用；本版不包含通用拖拽建模、MATLAB 解释器或通用 DAE。
+## v0.6.0 能做什么
 
-## 复算信号图
+| 场景 | 当前已发布的能力 |
+| --- | --- |
+| 科学绘图 | 10 类二维图和 5 类光纤三维视图。受支持的图型可导出 PNG / SVG，保留真实极值、单位与缺测断口。 |
+| 数据分析 | 导入 CSV、显式列映射的分隔文本和受限 XLSX。用原始观测做拟合与平滑，不把绘图补点当实测；普通本机 CSV 可手动刷新或显式开启限时监看。 |
+| 光纤测温 | 按原始行列选择时间、距离和温度，将选区保存为 `.rusp`。移走源 CSV 后仍能离线重开、复算和出图。 |
+| 模型与控制 | 运行有界的原生信号图及 RC、RL、RLC 等方程示例，支持 PID、混合采样、事件与求解边界单步；可用保存的参考值核对结果。 |
+| 工作台与工程数据 | 多标签原生脚本、变量与矩阵查看、草稿恢复，以及工程另存、重开和 CLI 复算。已绑定参数可查看单位、来源、修订和审核信息。 |
+
+> **范围说明**　三维档位、各图型导出权限、输入上限和数值边界见[验收表](docs/V06-ACCEPTANCE.md)。`.m` 是 RUAT 支持的原生数值子集。本版还不包含通用拖拽画布、通用物理网络或 MATLAB / Simulink 文件交换。
+
+## 快速上手
+
+### Windows 工作台
+
+已有便携 ZIP 时，请完整解压后打开 `RUAT.Workbench.exe`，把 `ruat.exe` 留在同一目录。需要 **Windows x64 + .NET Framework 4.8 或更新版本**。从源码构建请参考[便携包说明](docs/PORTABLE-WINDOWS.md)，复验与校验值见 [v0.6.0 验收](docs/V06-ACCEPTANCE.md)。
+
+建议先从模型库打开 RC 示例，另存一份再修改参数，重开后复算。想试科学绘图，可在工作台的科学绘图区导入[合成光纤宽表](tests/v06_legacy_native_wide.csv)，或导入自己的数据并明确选择时间列、读数列与单位。
+
+### CLI：复算一个信号图
+
+安装 Rust stable 和本机链接工具，然后在仓库根目录运行：
 
 ```sh
-cargo run --locked --offline --example acceptance
 cargo run --locked --offline -- graph projects/minimal.graph
+cargo run --locked --offline --example acceptance
 ```
 
-第一条给出七组理想工况的逐通道 JSON 验收结果。第二条按不同单位计算 2000 mV × 3 = 6 V，无外部参考，正常返回 `unchecked`（退出码 3）。可将文件换成 [双采样率负反馈](projects/digital.graph) 或 [阈值重置](projects/reset.graph)，在文件名后加一个尚不存在的目录名导出结果和非均匀 CSV。详细的[端口、参数与调度规则](docs/GRAPH.md)包括已知边界。旧方程、工作区及离线网页入口不变。
+第一条计算 **2000 mV × 3 = 6 V**。该示例没有独立参考，正常返回 `unchecked`（退出码 3）。第二条核查七组理想工程，共 49 项独立数值对照。更多示例：[双采样率反馈](projects/digital.graph) · [阈值重置](projects/reset.graph) · [RLC 方程](projects/rlc.ruat)。
 
-## 复算独立工程与扫描参数
-
-[filter.ruat](projects/filter.ruat) 已包含 RC 方程、设备版本、工作区变量和三个参考点。从仓库根目录运行下列命令，依次复算基准工程、查看保存的矩阵，并组合三种电阻与两种电容。
-
-```sh
-cargo run --offline --locked --release -- project projects/filter.ruat
-cargo run --offline --locked --release -- resume projects/filter.ruat
-cargo run --offline --locked --release -- grid projects/filter.ruat Stage.R:ohm=@resistances Stage.C:F=@capacitances
-```
-
-基准模型在 5 ms 时的电容电压约为 4.96631 V，三个参考点通过。联合扫描给出六组末值，各组仍需独立的参考值才能判定精度。详见[建立工程、批量审核数据和读懂扫描结果](docs/PROJECT.md)。
-
-| 模板 | 演示设备 | 电源 | 实例参考值 |
-|---|---|---|---|
-| [RC 低通](models/rc.ruat) | Filter@1 | V5@1 | [rc.checks](validation/rc.checks) |
-| [RL 线圈](models/rl.ruat) | Coil@1 | V12@1 | [rl.checks](validation/rl.checks) |
-| [RLC 串联](models/rlc.ruat) | Resonator@1 | V5@1 | [rlc.checks](validation/rlc.checks) |
-
-## 先试一次拟合与仿真
-
-在项目根目录执行以下命令，安装 Rust stable 和本机链接工具后即可运行。脚本从五组电流、电压合成数据求出 Rfit，传入电路对应的电阻条目，然后运行 RC 仿真。结果保存在新目录 fitted-rc，打开 report.html 即可查看。输出目录已存在时改用新名称。
-
-```sh
-cargo run --offline --locked --release -- run data/catalog.tsv projects/rc.ruat fitted-rc --bind examples/fit.m R1k Rfit
-```
-
-**离线图形工作区**　安装 WebAssembly 编译目标后，运行构建命令并用浏览器打开 target/RUAT.html。这个独立文件包含 Rust 计算内核和自研界面。打开后默认显示 RC 工程。可离线打开和另存工程、恢复工作区、编辑脚本、导入 CSV、查看变量和下载波形。批量审核、模型打包和联合扫描通过 CLI 使用。
+### 单文件离线工作区
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo run --offline --locked --example offline
+cargo run --locked --offline --example offline
 ```
 
-**命令行工作区**　执行 `cargo run --offline -- repl`，输入矩阵表达式或运行示例。使用 :vars 查看变量，:history 查看历史，:quit 退出。
+用浏览器打开 `target/RUAT.html`。构建前需要安装编译目标，生成后的 HTML 可离线使用，不需要启动本地服务。
 
-```matlab
-A = [0 2; 3 4];
-b = [2; 7];
-x = A \ b
-```
+## 从一个例子继续
 
-- [三种入口和支持的语法](docs/WORKSPACE.md)
-- [0.3.9 基础层与边界](docs/FOUNDATION.md)
-- [MATLAB 对照方案、实测误差和耗时](docs/PARITY.md)
-- [电阻拟合](examples/fit.m) · [线性方程](examples/solve.m) · [衰减振荡](examples/signal.m)
+- **工程与设备数据**：[RC 参数和参考点](projects/filter.ruat) · [版本锁定、批量审核与联合扫描](docs/PROJECT.md)
+- **数值脚本与矩阵**：[工作区与支持语法](docs/WORKSPACE.md) · [电阻拟合](examples/fit.m) · [线性方程](examples/solve.m)
+- **控制与仿真**：[端口、单位与调度](docs/GRAPH.md) · [工程格式与外部验证](docs/FORMAT.md) · [MATLAB 对照范围](docs/PARITY.md)
+- **完整质量门禁**：`cargo run --locked --offline --example quality -- --full`。v0.6.0 在 Windows 本机验收中通过 193 项 Rust 测试；已有的千万行压力测试未在该轮运行。
 
-**兼容范围**　工作区支持部分实数与复数矩阵脚本及 CSR 稀疏坐标运算和 CG；旧 `ruat 1/2` 方程使用固定步长 RK4，独立 `ruat-graph 1` 有[另外的求解器和事件选项](docs/GRAPH.md)。不支持完整 `.m` 语言、Simulink `.slx` 文件或通用物理网表求解。
+## 路线图
 
-## 独立运行方程模型
+v0.6.0 聚焦科学绘图、原始观测分析与光纤数据归档。**下一站 v0.7 是原生可视化画布**，随后才是电路与物理网络、独立文件交换模块。已发布能力与开发中功能分开记录，见[进度](docs/PROGRESS.md)与[完整路线图](docs/ROADMAP.md)。
 
-安装 Rust stable 和本机链接工具。Windows 用户可以在项目根目录双击 [run-demo.cmd](run-demo.cmd)，它会编译、测试三个演示工程并打开 RLC 报告。也可在终端执行以下命令。
+## English
 
-```sh
-cargo test --locked --offline
-cargo run --locked --offline --release -- run data/catalog.tsv projects/rlc.ruat demo-rlc
-```
-
-打开 `demo-rlc/report.html` 查看波形。目录内还有原始采样表 `waveforms.csv` 和供外部 AI 使用的 `result.json`。再次运行请换一个新目录，或省略末尾的目录参数，只查看标准输出。
-
-## 读懂仿真
-
-[串联 RLC](projects/rlc.ruat) 在 5 V 阶跃下出现衰减振荡，3.2 ms 时电容电压约为 7.633 V。两个状态在同一求解阶段使用同一时刻的值。
-
-```text
-let VL = Vin - R * I - Vc
-rate I = VL / L
-rate Vc = I / C
-```
-
-- [元件表](data/catalog.tsv) 记录数值、单位和来源。演示值均为理想化参数。
-- [RC](projects/rc.ruat)、[RL](projects/rl.ruat)、[RLC](projects/rlc.ruat) 使用同一套求解器，新增同类方程无需修改 Rust 源码。
-- [工程格式与外部验证](docs/FORMAT.md) 说明如何接入自己的 AI、添加数据并区分验证失败和未验证。
-- [测试记录](docs/VALIDATION.md) 包含 Windows 本机验收方法、误差与适用范围。
-
-## 研究与路线
-
-[工程调研](docs/RESEARCH.md) · [分阶段计划](docs/ROADMAP.md) · [MIT 许可证](LICENSE)
-
-阶段 0 已完成调研，阶段 1 已完成最小仿真链路，阶段 2 已完成基础数学工作区。阶段 3 增加设备模型、数据审核、工程快照与联合扫描。后续计划见[信号流与控制路线](docs/ROADMAP.md)。
+RUAT is a lightweight, offline scientific computing and engineering simulation workbench built around a Rust numerical core. Version 0.6.0 includes a native Windows workbench, a CLI, standalone offline HTML, scientific plotting, and analysis of raw observations from CSV, mapped text and supported XLSX files. See the [v0.6.0 acceptance notes](docs/V06-ACCEPTANCE.md) for exact limits and reproducible checks. Distributed under the [MIT License](LICENSE).
