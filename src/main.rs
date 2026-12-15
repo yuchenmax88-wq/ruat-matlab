@@ -1,5 +1,6 @@
 mod analysis;
 mod console;
+mod workbench_cli;
 use ruat::{
     Catalog, DATABASE_LIMIT, Database, Matrix, Model, PROJECT_LIMIT, Project, Result, Run,
     Workspace, report,
@@ -209,10 +210,13 @@ fn execute() -> Result<u8> {
     }
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "RUAT {}\nruat graph FILE [NEW_OUTPUT_DIR]\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
+            "RUAT {}\nruat workbench help\nruat graph FILE [NEW_OUTPUT_DIR]\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(0);
+    }
+    if args[0] == "workbench" {
+        return workbench_cli::execute(&args);
     }
     if args[0] == "graph" {
         if !(2..=3).contains(&args.len()) {

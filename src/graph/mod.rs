@@ -3,6 +3,7 @@
 mod blocks;
 #[cfg(test)]
 mod numerics;
+mod properties;
 mod runtime;
 #[cfg(test)]
 mod tests;
@@ -11,12 +12,16 @@ pub use crate::units::Kind;
 use crate::{
     Dimension, Numeric, Result, Unit, Waveforms,
     control::{Pid, StateSpace, Transfer},
+    diagnostic::SourceDiagnostic,
     identifier, limits, number,
     ode::Solver,
     units::{ONE, SECOND},
 };
 use blocks::Op;
-pub use runtime::{Event, GraphRun};
+pub use properties::{GainParameter, GainPatch};
+pub use runtime::{
+    BoundaryKind, Event, GraphRun, GraphSession, ObservableBoundary, SessionChannel, SessionStatus,
+};
 use std::collections::BTreeMap;
 
 pub const GRAPH_LIMIT: usize = 256 * 1024;
@@ -130,6 +135,12 @@ fn endpoint(name: &str, ids: &BTreeMap<String, usize>) -> Result<(usize, usize)>
         .map_err(|_| format!("G_PORT invalid port {name}"))?;
     Ok((i, p))
 }
+// Tokens are slices of this same physical line. Using substring provenance,
+// not text search, distinguishes repeated tokens and preserves indentation.
+fn source_column(raw: &str, token: &str) -> usize {
+    let offset = token.as_ptr() as usize - raw.as_ptr() as usize;
+    raw[..offset].chars().count() + 1
+}
 /// Follow only unfinished predecessors. The prefix before the repeated
 /// vertex may be an innocent downstream consumer and is not part of the loop.
 fn schedule(blocks: &[Block], sources: &[Vec<(usize, usize)>]) -> Result<Vec<usize>> {
@@ -171,6 +182,17 @@ impl Graph {
         self.order.iter().map(|&i| &self.blocks[i].desc)
     }
     pub fn parse(text: &str) -> Result<Self> {
+        Self::parse_source(text).map_err(|issue| issue.detail)
+    }
+
+    pub(crate) fn parse_source(text: &str) -> std::result::Result<Self, SourceDiagnostic> {
+        Self::parse_source_impl(text, None)
+    }
+
+    fn parse_source_impl(
+        text: &str,
+        mut gains: Option<&mut Vec<GainParameter>>,
+    ) -> std::result::Result<Self, SourceDiagnostic> {
         if text.len() > GRAPH_LIMIT {
             return Err("G_LIMIT graph too large".into());
         }
@@ -178,9 +200,9 @@ impl Graph {
             .trim_start_matches('\u{feff}')
             .lines()
             .enumerate()
-            .map(|(i, l)| (i + 1, l.split('#').next().unwrap_or_default().trim()))
-            .filter(|(_, l)| !l.is_empty());
-        if lines.next().map(|(_, l)| l) != Some("ruat-graph 1") {
+            .map(|(i, raw)| (i + 1, raw, raw.split('#').next().unwrap_or_default().trim()))
+            .filter(|(_, _, l)| !l.is_empty());
+        if lines.next().map(|(_, _, l)| l) != Some("ruat-graph 1") {
             return Err("G_VERSION expected ruat-graph 1".into());
         }
         let mut time = None;
@@ -188,15 +210,23 @@ impl Graph {
         let mut nodes = BTreeMap::new();
         let mut wires = Vec::new();
         let mut events = BTreeMap::new();
-        for (line, s) in lines {
+        for (line, raw, s) in lines {
             if s.len() > 4096 {
-                return Err(format!("G_LIMIT line {line} too long"));
+                return Err(SourceDiagnostic::new(
+                    format!("G_LIMIT line {line} too long"),
+                    Some(line),
+                    None,
+                ));
             }
             let fields: Vec<_> = s.split_whitespace().collect();
+            let mut column = None;
             let mut parse = || -> Result<()> {
                 match fields.as_slice() {
                     ["time", dt, end] if time.is_none() => {
-                        time = Some((number(dt)?, number(end)?));
+                        let mut parse_number = |token: &str| {
+                            number(token).inspect_err(|_| column = Some(source_column(raw, token)))
+                        };
+                        time = Some((parse_number(dt)?, parse_number(end)?));
                     }
                     ["solver", opts @ ..] if method.is_none() => {
                         method = Some(solver(opts)?);
@@ -204,11 +234,20 @@ impl Graph {
                     ["block", id, k, u, args @ ..] if identifier(id) && nodes.len() < 512 => {
                         let b =
                             Block::new(id, k, u, args).map_err(|e| format!("G_BLOCK {id}: {e}"))?;
+                        if let Some(properties) = gains.as_deref_mut()
+                            && matches!(&b.op, Op::Gain(_))
+                        {
+                            properties
+                                .push(GainParameter::located(text, raw, line, &b.desc, args)?);
+                        }
                         if nodes.insert(id.to_string(), b).is_some() {
+                            column = Some(source_column(raw, id));
                             return Err(format!("G_ID duplicate block {id}"));
                         }
                     }
-                    ["wire", a, b] if wires.len() < 4096 => wires.push((line, *a, *b)),
+                    ["wire", a, b] if wires.len() < 4096 => {
+                        wires.push((line, *a, *b, source_column(raw, a), source_column(raw, b)));
+                    }
                     ["event", name, id, dir, v, reset] if identifier(name) && events.len() < 64 => {
                         if events
                             .insert(name.to_string(), (*id, *dir, number(v)?, number(reset)?))
@@ -222,7 +261,9 @@ impl Graph {
                 Ok(())
             };
 
-            parse().map_err(|e| format!("line {line}: {e}"))?;
+            parse().map_err(|e| {
+                SourceDiagnostic::new(format!("line {line}: {e}"), Some(line), column)
+            })?;
         }
         let (dt, end) = time.ok_or("G_TIME missing time DT END")?;
         if dt <= 0. || end < 0. || end / dt >= limits::SAMPLES as f64 {
@@ -251,27 +292,33 @@ impl Graph {
             }
             sources.push(vec![(usize::MAX, 0); b.desc.inputs.len()]);
         }
-        for (line, a, b) in wires {
-            let context = |e: String| format!("line {line} {a} -> {b}: {e}");
-            let (i, p) = endpoint(a, &ids).map_err(context)?;
-            let (j, q) = endpoint(b, &ids).map_err(context)?;
+        for (line, a, b, start_column, end_column) in wires {
+            let context = |e: String, column| {
+                SourceDiagnostic::new(format!("line {line} {a} -> {b}: {e}"), Some(line), column)
+            };
+            let (i, p) = endpoint(a, &ids).map_err(|e| context(e, Some(start_column)))?;
+            let (j, q) = endpoint(b, &ids).map_err(|e| context(e, Some(end_column)))?;
             let out = blocks[i]
                 .desc
                 .outputs
                 .get(p)
-                .ok_or_else(|| context("G_PORT invalid output".into()))?;
+                .ok_or_else(|| context("G_PORT invalid output".into(), Some(start_column)))?;
             let input = blocks[j]
                 .desc
                 .inputs
                 .get(q)
-                .ok_or_else(|| context("G_PORT invalid input".into()))?;
+                .ok_or_else(|| context("G_PORT invalid input".into(), Some(end_column)))?;
             if out != input {
-                return Err(context(format!(
-                    "G_TYPE incompatible ports {out:?} != {input:?}"
-                )));
+                return Err(context(
+                    format!("G_TYPE incompatible ports {out:?} != {input:?}"),
+                    None,
+                ));
             }
             if sources[j][q].0 != usize::MAX {
-                return Err(context("G_DRIVER duplicate driver".into()));
+                return Err(context(
+                    "G_DRIVER duplicate driver".into(),
+                    Some(end_column),
+                ));
             }
             sources[j][q] = (i, p);
             // Multiple outputs are scalar (demux). A vector always starts at output 0.
@@ -279,10 +326,9 @@ impl Graph {
         }
         for (i, ports) in sources.iter().enumerate() {
             if let Some(p) = ports.iter().position(|&(j, _)| j == usize::MAX) {
-                return Err(format!(
-                    "G_MISSING unconnected input {}.{p}",
-                    blocks[i].desc.id
-                ));
+                return Err(
+                    format!("G_MISSING unconnected input {}.{p}", blocks[i].desc.id).into(),
+                );
             }
         }
         let order = schedule(&blocks, &sources)?;
@@ -301,7 +347,8 @@ impl Graph {
             if !matches!(b.op, Op::Integrator) || !matches!(dir, "rising" | "falling") || (v == r) {
                 return Err(format!(
                     "G_EVENT {id}: expected integrator, direction and distinct reset"
-                ));
+                )
+                .into());
             }
             guards.push(Guard {
                 id,

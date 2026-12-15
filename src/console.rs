@@ -15,8 +15,12 @@ pub fn script(path: &Path, data: Option<&OsString>) -> Result<Workspace> {
             Matrix::from_csv(&read(Path::new(csv), 4 * 1024 * 1024)?)?,
         )?;
     }
-    w.eval(&read(path, 128 * 1024)?)?;
-    Ok(w)
+    evaluate_script(w, &read(path, 128 * 1024)?)
+}
+
+pub(crate) fn evaluate_script(mut workspace: Workspace, source: &str) -> Result<Workspace> {
+    workspace.eval(source)?;
+    Ok(workspace)
 }
 pub fn calc(args: &[OsString]) -> Result<u8> {
     if !(2..=4).contains(&args.len()) {

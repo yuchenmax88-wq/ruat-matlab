@@ -1,0 +1,58 @@
+param(
+    [string] $OutputDirectory = (Join-Path $PSScriptRoot '..\target\ruat-desktop'),
+    [string] $TargetDirectory = (Join-Path $PSScriptRoot '..\target\v05-desktop-cargo')
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+    $dev = Join-Path $env:LOCALAPPDATA 'ruat-dev'
+    $localCargo = Join-Path $dev 'cargo\bin\cargo.exe'
+    if (Test-Path -LiteralPath $localCargo) {
+        $env:CARGO_HOME = Join-Path $dev 'cargo'
+        $env:RUSTUP_HOME = Join-Path $dev 'rustup'
+        $env:Path = (Split-Path -Parent $localCargo) + ';' + $env:Path
+    }
+}
+$csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if (-not (Test-Path -LiteralPath $csc -PathType Leaf)) { throw 'The x64 .NET Framework compiler is unavailable.' }
+$dest = [IO.Path]::GetFullPath($OutputDirectory)
+$target = [IO.Path]::GetFullPath($TargetDirectory)
+foreach ($name in @('RUAT.Workbench.exe','ruat.exe')) {
+    if (Test-Path -LiteralPath (Join-Path $dest $name)) { throw 'Select a fresh output directory; existing programs are not replaced.' }
+}
+[void][IO.Directory]::CreateDirectory($dest)
+Push-Location -LiteralPath $root
+try {
+    $sources = @('AppearanceStore.cs','DebugGraphWorker.cs','DraftStore.cs','Engine.cs','LayoutStore.cs','ModelLibrary.cs','ModelLibraryForm.cs','RecoveryDialog.cs','WavePanel.cs','Workbench.cs','WorkbenchAppStartMeasure.cs','WorkbenchScript.cs','WorkbenchScriptTest.cs','WorkbenchAppearance.cs','WorkbenchAppearanceTest.cs','WorkbenchDatabase.cs','WorkbenchDatabaseTest.cs','WorkbenchDraftCheck.cs','WorkbenchDraftCheckTest.cs','WorkbenchGainProperties.cs','WorkbenchGainPropertiesTest.cs','WorkbenchLayout.cs','WorkbenchLayoutTest.cs','WorkbenchModelLibrary.cs','WorkbenchNativeDebug.cs','WorkbenchNativeDebugTest.cs','WorkbenchRecovery.cs','WorkbenchRecoveryTest.cs','WorkbenchSourceHistory.cs','WorkbenchSourceHistoryTest.cs','WorkbenchSourceTools.cs','WorkbenchSourceToolsTest.cs','WorkbenchTabs.cs','WorkbenchTabsTest.cs','WorkbenchWorkspace.cs','WorkbenchWorkspaceMatrix.cs','WorkbenchWorkspaceTest.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    foreach ($source in $sources) {
+        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw 'One of the declared Workbench sources is missing.' }
+    }
+    $libraryManifest = Join-Path $PSScriptRoot 'model-library.tsv'
+    $rows = @(Get-Content -Encoding UTF8 -LiteralPath $libraryManifest)
+    if ($rows.Count -ne 10 -or $rows[0] -cne 'RUAT-MODEL-LIBRARY 1') { throw 'Invalid V0.5 built-in model roster.' }
+    $resources = @("/resource:$libraryManifest,RUAT.ModelLibrary.catalog,private")
+    $seen = @{}
+    foreach ($row in ($rows | Select-Object -Skip 1)) {
+        $fields = $row.Split([char]9)
+        if ($fields.Length -ne 11 -or $fields[1] -cnotmatch '\A[a-z][a-z0-9-]{0,39}\.(graph|ruat)\z' -or
+            $fields[10] -cnotmatch '\A[A-F0-9]{64}\z' -or $seen.ContainsKey($fields[1])) {
+            throw 'Invalid or repeated built-in model asset.'
+        }
+        $name = $fields[1]
+        $path = Join-Path $root ("projects/" + $name)
+        if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $fields[10]) {
+            throw "Built-in model asset differs from its published digest: $name"
+        }
+        $seen[$name] = $true
+        $resources += "/resource:$path,RUAT.ModelLibrary.$name,private"
+    }
+
+    & cargo build --locked --offline --release --target-dir $target
+    if ($LASTEXITCODE -ne 0) { throw 'Rust release build failed.' }
+    $app = Join-Path $dest 'RUAT.Workbench.exe'
+    & $csc /nologo /codepage:65001 /langversion:5 /target:winexe /platform:x64 /optimize+ /warnaserror+ "/out:$app" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll $resources $sources
+    if ($LASTEXITCODE -ne 0) { throw 'Windows workbench compilation failed.' }
+    [IO.File]::Copy((Join-Path $target 'release\ruat.exe'), (Join-Path $dest 'ruat.exe'), $false)
+    Write-Output $app
+}
+finally { Pop-Location }

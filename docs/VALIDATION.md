@@ -1,6 +1,6 @@
 # RUAT 验收记录
 
-[V0.4.6 已通过 Windows 本地验收](PROGRESS.md#v046-补丁范围)；[交接记录](PROGRESS.md)单列远端 V0.4.5 历史证据。本轮没有远端 CI 或安装包。[七组工程和独立参考](ACCEPTANCE.md)不变，复算：`cargo run --locked --offline --example acceptance`。[图接口与边界](GRAPH.md)说明当前行为和未覆盖的范围。
+RUAT 0.5.0 的 Windows 工作台、CLI 和旧离线网页各自的验证范围见[V0.5 验收边界](V05-ACCEPTANCE.md)。模型工程与独立的 RUAT 原生脚本分开验收。[CI 49329439663](https://github.com/yuchenmax88-wq/rust-matlab/actions/runs/49329439663)仅对应 [V0.4.6 历史提交 `f1076c1`](https://github.com/yuchenmax88-wq/rust-matlab/commit/f1076c13392e231f8994b0c5c5332270a51e9c4e)，不作为 V0.5 证据。历史[补丁记录](PROGRESS.md#v046-补丁范围)和[七组工程的独立参考](ACCEPTANCE.md)保留；复算旧工程使用 `cargo run --locked --offline --example acceptance`。
 
 ## RUAT 0.3 历史记录
 

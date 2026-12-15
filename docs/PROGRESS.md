@@ -1,6 +1,6 @@
 # RUAT 当前进度与交接记录
 
-**Windows 本地已验收 V0.4.6，远端已同步基线仍为 V0.4.5（`main`，`085eb95`）。** 本轮没有提交或发布。跨设备接手先核对实际代码，再执行下方[完整门禁](#v04-执行清单)。V0.5 原生工作台尚未启动。
+**Windows x64 原生工作台（RUAT 0.5.0）。** 计算仍由 Rust 内核执行。桌面与同包 CLI 共用工程数据：可编辑受支持工程、另存、重开并复算。具体验收及未测项见[V0.5 验收边界](V05-ACCEPTANCE.md)。
 
 [换设备步骤](CONTINUE.md) · [完整路线图](ROADMAP.md) · [工程文件与数据库](PROJECT.md) · [验收记录](VALIDATION.md) · [协作约定](../AGENTS.md)
 
@@ -8,12 +8,19 @@
 
 | 项目 | 交接状态 |
 |---|---|
-| 最近更新 | 2026-12-14，V0.4.6 补丁通过 Windows 本地完整门禁，基于 `main` 的 `085eb95`，未提交或推送 |
-| 已同步基线 | `origin/main`，[`085eb95`](https://github.com/yuchenmax88-wq/rust-matlab/commit/085eb95348a9f263719d6dc92c30eb9a455454d9)。远端分支列表已不含旧 `v0.4`；未提交或未推送的改动不随基线同步 |
-| Windows 本机证据（V0.4.6） | 110 项 Rust 测试；七组理想工程共 49 项独立检查，零失败。通过 release 构建及内嵌 WASM 的 Node 离线检查。范围和独立抽验见[补丁记录](#v046-补丁范围) |
-| 远端历史证据（V0.4.5） | [CI 49320369753](https://github.com/yuchenmax88-wq/rust-matlab/actions/runs/49320369753) 的 `085eb95` 提交通过 Windows 与 Ubuntu 门禁；不适用于 V0.4.6 本地改动。没有桌面安装包、实机 MATLAB 对照或工业数据验收 |
-| 接手动作 | 按[接续指南](CONTINUE.md)确认工作区及远端，复查边界和旧工程回归。未复验的改动不计入上表已验收基线 |
-| 能力边界 | 原生 Rust 库和 CLI 的有界标量图、同类向量路由、低阶 SISO 和有向过零。没有拖拽画布、通用 DAE、工业实测认证或 MATLAB 运行时。旧网页未增加图编辑器 |
+| 工作台 | 多标签、源稿诊断和草稿恢复；支持部分模型属性与单格矩阵编辑、只读工作区预览和信号图边界级单步。整工程复算仍由同包 Rust CLI 完成；独立 RUAT 原生脚本支持多标签打开、编辑、明确运行、另存和独立重开，与模型工程、已保存变量和波形隔离。 |
+| 证据 | [V0.5 验收边界](V05-ACCEPTANCE.md)区分 CLI、桌面与旧离线网页的复验范围；[便携复现](PORTABLE-WINDOWS.md)说明运行条件与测量限制。 |
+| 历史基线 | V0.4.6 对应 [`f1076c1`](https://github.com/yuchenmax88-wq/rust-matlab/commit/f1076c13392e231f8994b0c5c5332270a51e9c4e)；[CI 49329439663](https://github.com/yuchenmax88-wq/rust-matlab/actions/runs/49329439663) 只对应这一旧提交的 Windows 和 Ubuntu 门禁。 |
+| 接手动作 | 按[接续指南](CONTINUE.md)核对当前提交及工作区，复做对应的验收；不把历史证据计入新改动。 |
+| 能力边界 | 不包含任意面板停靠、通用脚本 IDE、拖拽画布、通用 DAE 或 MATLAB 运行时；便携包不是安装器。 |
+
+## 2026-12-15 · Windows V0.5.0 交付候选验收
+
+- 纯 V0.5 从公开的 `f1076c1` 构建，保留原有独立轻量工作区；未并入后续科学绘图、Canvas、物理网络或 MATLAB 文件模块。Windows 包为便携 ZIP，不是安装器。
+- 实跑 `cargo run --locked --offline --example quality -- --full`：152 项 Rust 测试全过、49 个独立数值检查、旧 RC/热模型和真实 WASM/Node 验证通过。
+- 在同一个已校验的解包目录运行 `desktop/verify-portable.ps1 -RunNativeTests`、`desktop/test-workbench-v05-loop.ps1`、`desktop/test-script.ps1`；12 套原生回归、同工程 35＋17 条和脚本 30＋2 条全部通过。正式 ZIP 上另外串行测了 8 对空白工作台进程，新路径与同路径重启分列。
+- [V0.5 验收记录](V05-ACCEPTANCE.md#同一份交付候选的本地结果)保留工件哈希、环境、启动数据和边界。未做 OS 冷缓存、跨机器正式认证、安装器或完整 MATLAB 兼容。本次本地验收时，V0.5.0 的远端 CI 尚待提交后核验；旧流水仅属于 V0.4.6。
+- 下一个可执行项：单独切出 V0.6 的时间序列和科学绘图最小闭环，逐项验证数据映射、缺测/异常处理和导出，不把后续预览当作本版发布件。
 
 ## 已完成里程碑
 
@@ -31,9 +38,9 @@
 - [x] V0.4.3　[求解器](../src/ode.rs)与[事件调度](../src/graph/runtime.rs)：Euler、RK2、RK4、RK45、后向 Euler、BDF2、离散以及有向阈值重置。
 - [x] V0.4.4　[控制系统](../src/control.rs)与[数值验收](../src/graph/numerics.rs)：PID、状态空间、传递函数、开闭环、时域和频域、零极点及稳定性。
 - [x] V0.4.5　[七组集成工程](ACCEPTANCE.md)，含 RC/RLC 方程与模块图对照、独立参考、失败用例和可机读报告。
-- [x] V0.4.6　[单位、求解和控制边界补丁](#v046-补丁范围)已通过本地完整门禁。此勾选不代表远端已同步。
+- [x] V0.4.6　[单位、求解和控制边界补丁](#v046-补丁范围)通过该版本的 Windows 门禁，属于 V0.4 历史验收。
 
-完整门禁：`cargo run --locked --offline --example quality -- --full`。后续 V0.5 首项建议先做原生 Windows 工程树的只读模型视图，沿用现有库接口，核对桌面和 CLI 结果后再扩展编辑。V0.5 至 V2.0 范围见[路线图](ROADMAP.md)。
+Rust 完整门禁：`cargo run --locked --offline --example quality -- --full`。下一阶段按[路线图](ROADMAP.md)推进 V0.6，优先验收数据导入、单位与来源保留、缺测处理与离线绘图。AI 入口是可选功能，不影响原生与离线路径的验收。
 
 ## V0.4.6 补丁范围
 

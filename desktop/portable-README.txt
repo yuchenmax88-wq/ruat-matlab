@@ -1,0 +1,55 @@
+RUAT Windows x64 portable workbench
+===================================
+
+Extract the entire ZIP to a new local folder, then run RUAT.Workbench.exe.
+Keep ruat.exe beside it. This unsigned ZIP is not an installer. An existing
+Windows x64 and .NET Framework 4.8+ WinForms runtime are required. RUAT itself
+does not need a network, account, CLI toolchain, or service to run.
+
+Desktop project workflow
+------------------------
+1. Open a supported .ruaw, native .graph, or .ruat model, or start with a
+   bundled Model Library example. Tabs keep their own drafts and results.
+2. Edit in the native source window. Check Draft (F7) validates the draft.
+   F8 goes to a reported source location when one is available. Gain properties
+   can validate a single literal factor edit on an eligible signal graph.
+   Ctrl+Z / Ctrl+Y undo/redo the most recent native edit in that tab.
+3. Save As to a new .ruaw path. Existing inputs and outputs are not overwritten.
+   Reopen the new copy and run it. For separate CLI verification:
+   ruat.exe workbench run COPY.ruaw NEW_OUTPUT_FOLDER
+   An unchecked result is not a passing independent reference.
+4. Use Workspace (F6) to inspect saved variables. Supported workspace cells
+   can be edited in a draft. Scalar preview accepts one bounded native ASCII
+   expression on an eligible saved graph with an attached workspace; it shows
+   one finite real value without saving ans, changing history, or running a shell.
+5. Source recovery keeps supported draft text separately from the original.
+   Unpublished matrix work is not autosaved. Layout and appearance are saved
+   locally; they do not travel with the ZIP. Use Appearance (Ctrl+Shift+T) to
+   change English/Simplified Chinese shell text and light/dark areas.
+
+Standalone RUAT scripts
+-----------------------
+Open a plain local .m file (strict UTF-8, up to 128 KiB) in its own tab.
+This is RUAT's numerical subset, not the MATLAB runtime. Explicit Run
+calculates that tab's current text in a fresh private workspace; opening,
+restoring or saving a script never runs it. Save As writes a new .m name.
+Failed, cancelled or obsolete results never update the next tab. Desktop
+script output is bounded; larger supported scripts may use ruat calc.
+
+This package does not include an installer, a live graphical Canvas, a MATLAB
+file adapter, or newer scientific plotting and physics previews. An explicitly
+compatible source model and supported graph debugger are separate features,
+not a generic MATLAB runtime or unrestricted script debugger. The separate
+offline workspace HTML can be built from the source release; it is not in this ZIP.
+
+Local state is stored separately from the unpacked folder:
+- Source recovery: %LOCALAPPDATA%\RUAT\Workbench\Drafts\v1
+- Dock layout:    %LOCALAPPDATA%\RUAT\Workbench\Layout\layout.v1
+- Appearance:     %LOCALAPPDATA%\RUAT\Workbench\Appearance\appearance.v1
+Do not delete these directories unless you intend to remove the associated
+preferences or drafts. An unsigned-file warning is not a request to disable
+Windows protections. Use the expected verified artifact and SHA256SUMS.txt.
+
+中文速览：解压到新目录，运行 RUAT.Workbench.exe 并保留同目录的 ruat.exe。
+在桌面编辑、F7 检查、另存为新的 .ruaw，重开后运行；F6 查看工作区。
+不覆盖原工程，未做独立参考核验的结果不算验证通过。

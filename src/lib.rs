@@ -14,6 +14,7 @@ pub use signal::{Interpolation, Signal, Waveforms};
 pub mod units;
 pub use units::{Dimension, Unit};
 mod database;
+pub mod engineering_project;
 mod expression;
 mod matrix;
 mod numeric;

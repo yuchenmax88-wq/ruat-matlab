@@ -192,9 +192,9 @@ fn rhs_dependencies(g: &Graph) -> Vec<bool> {
 
 struct Context<'a> {
     graph: &'a Graph,
-    mem: Vec<Memory>,
-    work: Cell<usize>,
-    rhs_uses: Vec<bool>,
+    mem: &'a mut [Memory],
+    work: &'a Cell<usize>,
+    rhs_uses: &'a [bool],
 }
 #[derive(PartialEq, Clone, Copy)]
 enum Phase {
@@ -377,7 +377,7 @@ impl Context<'_> {
         ticks: &mut BTreeMap<String, Vec<f64>>,
     ) -> Result<(Vec<f64>, bool)> {
         let mut restart = false;
-        for (b, m) in self.graph.blocks.iter().zip(&mut self.mem) {
+        for (b, m) in self.graph.blocks.iter().zip(self.mem.iter_mut()) {
             if matches!(b.op, Op::Delay | Op::DiscreteIntegrator)
                 && b.desc.period.is_some_and(|p| due(t, p))
             {
@@ -386,7 +386,7 @@ impl Context<'_> {
             }
         }
         let y = self.evaluate(t, x, Phase::Sample)?;
-        for (b, m) in self.graph.blocks.iter().zip(&mut self.mem) {
+        for (b, m) in self.graph.blocks.iter().zip(self.mem.iter_mut()) {
             match b.op {
                 Op::Relay(..) => {
                     restart |= self.rhs_uses[b.output] && m.held != y[b.output];
@@ -468,7 +468,7 @@ impl Context<'_> {
         x: &mut Vec<f64>,
         step: &mut Stepper,
         out: &mut Recording,
-    ) -> Result<()> {
+    ) -> Result<Option<f64>> {
         let g = self.graph;
         let rhs = |t, x: &[f64]| self.rhs(t, x, edge);
         let mut bound = edge;
@@ -588,27 +588,234 @@ impl Context<'_> {
             step.commit(first - t, x, z.low);
             step.restart();
             *x = z.state;
-            t = first;
-            bound = edge;
-            if t < edge {
-                out.push(g, t, &self.evaluate(t, x, Phase::Continuous)?)?;
+            if first < edge {
+                // Stop only after committing the interior event. Resuming
+                // uses the same calendar edge, stepper and held memory.
+                out.push(g, first, &self.evaluate(first, x, Phase::Continuous)?)?;
+                return Ok(Some(first));
             }
+            // Let the same-time discrete calendar sample publish the
+            // reset exactly once, after its usual sample-phase updates.
+            break;
         }
-        Ok(())
+        Ok(None)
     }
 }
-impl Graph {
-    pub fn run(&self) -> Result<GraphRun> {
-        let calendar = calendar(self)?;
-        let mut out = Recording {
-            times: Vec::new(),
+/// Reason an observable boundary became available. Event resets exactly
+/// coincident with a calendar stamp appear at that single calendar boundary.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BoundaryKind {
+    Calendar,
+    Event,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObservableBoundary {
+    pub index: usize,
+    pub time: f64,
+    pub kind: BoundaryKind,
+    pub events: usize,
+    pub accepted_steps: usize,
+    pub rejected_steps: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SessionStatus {
+    Paused,
+    Running,
+    Finished,
+    Failed,
+}
+
+/// The recorded slice of a scope signal, in the block's display unit.
+#[derive(Clone, Copy, Debug)]
+pub struct SessionChannel<'a> {
+    pub name: &'a str,
+    pub unit: &'a str,
+    pub values: &'a [f64],
+}
+
+/// A graph and its running numerical state. Pausing stops only at an
+/// observable boundary, not in the middle of an integrator or root search.
+/// The first step exposes t=0; subsequent steps can be base-grid stamps,
+/// asynchronous task/step edges or localized threshold events.
+pub struct GraphSession {
+    graph: Graph,
+    execution: Execution,
+    status: SessionStatus,
+    failure: Option<String>,
+}
+
+impl GraphSession {
+    pub fn new(graph: Graph) -> Result<Self> {
+        let execution = Execution::new(&graph)?;
+        Ok(Self {
+            graph,
+            execution,
+            status: SessionStatus::Paused,
+            failure: None,
+        })
+    }
+
+    pub fn status(&self) -> SessionStatus {
+        self.status
+    }
+
+    pub fn solver(&self) -> Solver {
+        self.graph.method
+    }
+
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
+    pub fn latest(&self) -> Option<ObservableBoundary> {
+        self.execution.latest
+    }
+
+    /// Unused engine work units. Reading or pausing never consumes work.
+    pub fn remaining_work(&self) -> usize {
+        self.execution.work.get()
+    }
+
+    pub fn times(&self) -> &[f64] {
+        let count = self.latest().map_or(0, |b| b.index + 1);
+        &self.execution.out.times[..count]
+    }
+
+    pub fn channels(&self) -> impl ExactSizeIterator<Item = SessionChannel<'_>> {
+        let count = self.times().len();
+        self.execution
+            .out
+            .channels
+            .iter()
+            .map(move |trace| SessionChannel {
+                name: &trace.name,
+                unit: &trace.unit,
+                values: &trace.values[..count],
+            })
+    }
+
+    /// Only completely published boundaries are observable, including
+    /// after a terminal error in a later step.
+    pub fn events(&self) -> &[Event] {
+        let list = &self.execution.out.events;
+        let count = self
+            .latest()
+            .map_or(0, |b| list.partition_point(|event| event.time <= b.time));
+        &list[..count]
+    }
+
+    pub fn ticks(&self) -> impl Iterator<Item = (&str, &[f64])> {
+        let latest = self.latest();
+        self.execution
+            .out
+            .ticks
+            .iter()
+            .filter_map(move |(name, stamps)| {
+                let last = latest?.time;
+                let count = stamps.partition_point(|&tick| tick <= last);
+                (count > 0).then_some((name.as_str(), &stamps[..count]))
+            })
+    }
+
+    pub fn resume(&mut self) -> Result<()> {
+        match self.status {
+            SessionStatus::Paused | SessionStatus::Running => {
+                self.status = SessionStatus::Running;
+                Ok(())
+            }
+            SessionStatus::Finished => Err("G_SESSION simulation already finished".into()),
+            SessionStatus::Failed => Err(self.terminal_error()),
+        }
+    }
+
+    pub fn pause(&mut self) {
+        if self.status == SessionStatus::Running {
+            self.status = SessionStatus::Paused;
+        }
+    }
+
+    /// Drive a resumed session for one published boundary. If paused, this
+    /// is a no-op and returns None. No external clock is read by the engine.
+    pub fn advance(&mut self) -> Result<Option<ObservableBoundary>> {
+        match self.status {
+            SessionStatus::Running => self.advance_one(),
+            SessionStatus::Paused | SessionStatus::Finished => Ok(None),
+            SessionStatus::Failed => Err(self.terminal_error()),
+        }
+    }
+
+    /// Advance exactly one published boundary while remaining paused,
+    /// unless this boundary is the end of the graph.
+    pub fn step(&mut self) -> Result<Option<ObservableBoundary>> {
+        match self.status {
+            SessionStatus::Paused => self.advance_one(),
+            SessionStatus::Running => Err("G_SESSION pause before single stepping".into()),
+            SessionStatus::Finished => Ok(None),
+            SessionStatus::Failed => Err(self.terminal_error()),
+        }
+    }
+
+    fn terminal_error(&self) -> String {
+        self.failure
+            .clone()
+            .unwrap_or_else(|| "G_SESSION simulation failed".into())
+    }
+
+    fn advance_one(&mut self) -> Result<Option<ObservableBoundary>> {
+        match self.execution.advance(&self.graph) {
+            Ok(sample) => {
+                if self.execution.cursor == self.execution.calendar.len() {
+                    self.status = SessionStatus::Finished;
+                }
+                Ok(sample)
+            }
+            Err(error) => {
+                self.status = SessionStatus::Failed;
+                self.failure = Some(error.clone());
+                Err(error)
+            }
+        }
+    }
+
+    /// Consume a successfully completed session and obtain the same
+    /// complete result as the one-shot runner. No integration is done here.
+    pub fn into_run(self) -> Result<GraphRun> {
+        if self.status == SessionStatus::Failed {
+            return Err(self.terminal_error());
+        }
+        if self.status != SessionStatus::Finished {
+            return Err("G_SESSION simulation has not completed".into());
+        }
+        self.execution.into_run(self.graph.method)
+    }
+}
+
+struct Execution {
+    calendar: Vec<f64>,
+    cursor: usize,
+    time: f64,
+    x: Vec<f64>,
+    stepper: Stepper,
+    mem: Vec<Memory>,
+    work: Cell<usize>,
+    rhs_uses: Vec<bool>,
+    out: Recording,
+    latest: Option<ObservableBoundary>,
+}
+impl Execution {
+    fn new(graph: &Graph) -> Result<Self> {
+        let calendar = calendar(graph)?;
+        let out = Recording {
+            times: Vec::with_capacity(calendar.len()),
             events: Vec::new(),
             ticks: BTreeMap::new(),
-            channels: self
+            channels: graph
                 .sinks
                 .iter()
                 .map(|&i| {
-                    let d = &self.blocks[i].desc;
+                    let d = &graph.blocks[i].desc;
                     Trace {
                         name: d.id.clone(),
                         unit: d.unit.clone(),
@@ -617,11 +824,13 @@ impl Graph {
                 })
                 .collect(),
         };
-        let mut ctx = Context {
-            graph: self,
-            work: Cell::new(limits::MODEL_WORK),
-            rhs_uses: rhs_dependencies(self),
-            mem: self
+        Ok(Self {
+            calendar,
+            cursor: 0,
+            time: 0.,
+            x: graph.states.clone(),
+            stepper: Stepper::default(),
+            mem: graph
                 .blocks
                 .iter()
                 .map(|b| {
@@ -633,26 +842,71 @@ impl Graph {
                     }
                 })
                 .collect(),
-        };
-        let mut x = self.states.clone();
-        let mut t = 0.;
-        let mut step = Stepper::default();
-        for edge in calendar {
-            ctx.interval(t, edge, &mut x, &mut step, &mut out)?;
-            let (y, restart) = ctx.sample(edge, &x, &mut out.ticks)?;
-            if restart {
-                step.restart();
-            }
-            out.push(self, edge, &y)?;
-            t = edge;
-        }
-        Ok(GraphRun {
-            waves: Waveforms::new(out.times, out.channels)?,
-            events: out.events,
-            ticks: out.ticks,
-            accepted: step.accepted,
-            rejected: step.rejected,
-            solver: self.method,
+            work: Cell::new(limits::MODEL_WORK),
+            rhs_uses: rhs_dependencies(graph),
+            out,
+            latest: None,
         })
+    }
+
+    fn advance(&mut self, graph: &Graph) -> Result<Option<ObservableBoundary>> {
+        let Some(&edge) = self.calendar.get(self.cursor) else {
+            return Ok(None);
+        };
+        let mut context = Context {
+            graph,
+            mem: &mut self.mem,
+            work: &self.work,
+            rhs_uses: &self.rhs_uses,
+        };
+        let prior_events = self.out.events.len();
+        let event_time = context.interval(
+            self.time,
+            edge,
+            &mut self.x,
+            &mut self.stepper,
+            &mut self.out,
+        )?;
+        let (time, kind) = if let Some(time) = event_time {
+            (time, BoundaryKind::Event)
+        } else {
+            let (y, restart) = context.sample(edge, &self.x, &mut self.out.ticks)?;
+            if restart {
+                self.stepper.restart();
+            }
+            self.out.push(graph, edge, &y)?;
+            self.cursor += 1;
+            (edge, BoundaryKind::Calendar)
+        };
+        self.time = time;
+        let boundary = ObservableBoundary {
+            index: self.out.times.len() - 1,
+            time,
+            kind,
+            events: self.out.events.len() - prior_events,
+            accepted_steps: self.stepper.accepted,
+            rejected_steps: self.stepper.rejected,
+        };
+        self.latest = Some(boundary);
+        Ok(Some(boundary))
+    }
+
+    fn into_run(self, solver: Solver) -> Result<GraphRun> {
+        Ok(GraphRun {
+            waves: Waveforms::new(self.out.times, self.out.channels)?,
+            events: self.out.events,
+            ticks: self.out.ticks,
+            accepted: self.stepper.accepted,
+            rejected: self.stepper.rejected,
+            solver,
+        })
+    }
+}
+
+impl Graph {
+    pub fn run(&self) -> Result<GraphRun> {
+        let mut execution = Execution::new(self)?;
+        while execution.advance(self)?.is_some() {}
+        execution.into_run(self.method)
     }
 }

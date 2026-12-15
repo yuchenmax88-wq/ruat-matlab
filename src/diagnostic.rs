@@ -50,6 +50,42 @@ impl Diagnostic {
         Self { code, line, detail }
     }
 }
+/// A diagnostic located in the exact submitted source, not a nested
+/// model, external asset or a reconstructed version of the text.
+#[derive(Debug, PartialEq)]
+pub struct SourceDiagnostic {
+    pub code: &'static str,
+    pub detail: String,
+    /// One-based physical line. Unknown positions are not guessed.
+    pub line: Option<usize>,
+    /// One-based Unicode scalar column, not UTF-8 bytes or display cells.
+    pub column: Option<usize>,
+}
+
+impl SourceDiagnostic {
+    pub(crate) fn new(detail: String, line: Option<usize>, column: Option<usize>) -> Self {
+        let Diagnostic { code, detail, .. } = Diagnostic::classify(detail);
+        Self {
+            code,
+            detail,
+            line,
+            column: column.filter(|_| line.is_some()),
+        }
+    }
+}
+
+impl From<String> for SourceDiagnostic {
+    fn from(detail: String) -> Self {
+        Self::new(detail, None, None)
+    }
+}
+
+impl From<&str> for SourceDiagnostic {
+    fn from(detail: &str) -> Self {
+        detail.to_owned().into()
+    }
+}
+
 impl Model {
     pub fn checked(catalog: &Catalog, text: &str) -> Result<Self, Diagnostic> {
         Self::parse(catalog, text).map_err(Diagnostic::classify)

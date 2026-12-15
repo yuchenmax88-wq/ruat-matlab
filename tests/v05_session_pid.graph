@@ -1,0 +1,16 @@
+ruat-graph 1
+# Analytical target after the step: 1 - exp(-3t)/3 - 2 exp(-6t)/3.
+# t is time relative to the step. All signals here are ordinary voltages.
+time 0.0001 1.5
+solver rk4
+block target step V 0.2 0 1
+block error sum V +-
+block controller pid V V 4.625 4.5 0.09375 0.25 -100 100
+block plant transfer V V 1 1,1
+block output scope V
+wire target error.0
+wire error controller
+wire controller plant
+wire plant output
+wire plant error.1
+

@@ -1,0 +1,25 @@
+ruat 2
+Supply=Feed@2
+Stage=Filter@7
+Load=Load@1
+ReviewGap=Gap@3
+[database]
+id	revision	value	unit	review	source	conditions	reviewer	evidence
+Feed	2	5	V	reviewed	电源清单 rev-A	25 C stabilized	metrology group	local check A-001
+Filter	7	R=1000:ohm;C=1e-6:F;Spare=2:V	device	pending	lab warm	25 C, small signal		
+Load	1	1	ohm	demo	demo book	ideal resistive load		
+Gap	3	1	ohm	reviewed	vendor note	unqualified note		
+[model]
+ruat 1
+step 1e-5 500
+use Vin Supply
+use R Stage.R
+use C Stage.C
+use Rd Load
+use Nu ReviewGap
+state Vc 0 V
+let I = (Vin - Vc) / (R + Rd + Nu)
+rate Vc = I / C
+trace Vc V
+trace I A
+

@@ -112,6 +112,9 @@ impl Project {
         }
         Ok(project)
     }
+    pub(crate) fn bindings_for_inspection(&self) -> &[crate::model::Binding] {
+        &self.compiled.bindings
+    }
     pub fn run(&self) -> Result<Run> {
         self.compiled.run()
     }
