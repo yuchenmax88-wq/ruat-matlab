@@ -12,6 +12,8 @@ internal sealed partial class Workbench
         internal TabPage Page;
         internal string Path, Catalog, Snapshot, Initial, Status, Console, RecoveryMessage;
         internal bool Dirty, HasReference, IsGraph, IsScript;
+        internal ScienceDocument Science=new ScienceDocument();
+        internal ScienceProjectTab<ScienceLegacy> Archive;
         internal long Revision;
         internal DraftCheck SourceCheck;
         internal long? CheckPendingAt;
@@ -89,15 +91,21 @@ internal sealed partial class Workbench
         foreach(var doc in documents)
         {
             if(doc==replacing)continue;
-            total+=doc.SnapshotBytes; count++;
+            total+=doc.Archive==null?doc.SnapshotBytes:doc.Archive.ChargedBytes; count++;
         }
         if(count>1 && total>MultiSnapshotBytes)
-            throw new InvalidOperationException("Open documents would exceed the 64 MiB model-envelope budget. Close a tab first.");
+            throw new InvalidOperationException("Open documents would exceed the 64 MiB model/science budget. Close a tab first.");
     }
 
     private void SetTabTitle(DocumentTab doc)
     {
         if(doc.Page==null)return;
+        if(doc.Archive!=null)
+        {
+            doc.Page.Text=ArchiveTitle(doc)+(doc.Archive.Unsaved?" *":"");
+            doc.Page.ToolTipText=doc.Archive.SavedPath??Caption("Frozen in memory, not saved","已冻结在内存中，尚未保存");
+            return;
+        }
         string caption=Path.GetFileName(doc.Path);
         if(documents.Exists(other=>other!=doc&&String.Equals(Path.GetFileName(other.Path),caption,StringComparison.OrdinalIgnoreCase)))
         {
@@ -116,6 +124,7 @@ internal sealed partial class Workbench
     private void ApplyOpenedDocument(DocumentTab doc,string path,string catalog,string envelope,string raw,
         IDictionary<string,object> inspection,string inspectedJson,string key,string digest,int byteCount,bool script=false)
     {
+        if(doc!=null&&doc.Archive!=null)throw new InvalidOperationException("Cannot replace a scientific archive with a model.");
         bool created=doc==null;
         if(created)
         {
@@ -141,6 +150,7 @@ internal sealed partial class Workbench
             if(!script)foreach(object asset in JsonView.List(inspection["assets"]))
                 if((string)JsonView.Map(asset)["role"]=="workspace")doc.HasAttachedWorkspace=true;
             doc.WorkspacePatch=null;
+            ResetScienceDocument(doc);
             doc.Editor.Text=raw; doc.Editor.ResetHistory();
             doc.Initial=doc.Editor.Text; doc.Dirty=false; doc.Revision++;
             InvalidateDraftCheck(doc);
@@ -182,6 +192,7 @@ internal sealed partial class Workbench
         }
         if(pendingScript!=null&&pendingScript.Owner!=doc)
             CancelScriptRun(pendingScript.Owner,true);
+        ArchiveDocumentChanged(doc);
         displayed=doc;
         bool wasSyncing=syncing;
         syncing=true;
@@ -194,11 +205,14 @@ internal sealed partial class Workbench
             PresentBindings(doc);
             PresentGainProperties(doc);
             PresentNativeDebug(doc);
+            PresentScience(doc);
+            if(doc.Archive!=null&&ArchiveAuxiliaryPage(resultPages.SelectedTab))resultPages.SelectedTab=sciencePage;
             ActiveSourceToolsChanged(doc);
-            state.Text=doc.Path==null?Caption("Open a versioned project or a source model.","打开版本化工程或源模型。"):doc.Status??"";
+            state.Text=doc.Path==null&&doc.Archive==null?Caption("Open a versioned project or a source model.","打开版本化工程或源模型。"):doc.Status??"";
             output.Text=doc.Console??"";
             RefreshDocumentCaption();
-            DescribeRecovery(doc,doc.RecoveryMessage);
+            if(doc.Archive!=null)RecoveryNote(doc,Caption("Science archive: no source draft recovery.","科学工程不使用源文件草稿恢复。"));
+            else DescribeRecovery(doc,doc.RecoveryMessage);
         }
         finally { syncing=wasSyncing; }
         RefreshControls();
@@ -207,6 +221,7 @@ internal sealed partial class Workbench
     private void RenderTree(DocumentTab doc)
     {
         tree.Nodes.Clear(); bindings=null;
+        if(doc.Archive!=null){RenderArchiveTree(doc);return;}
         if(doc.IsScript)
         {
             var script=tree.Nodes.Add(Path.GetFileName(doc.Path));
@@ -297,6 +312,13 @@ internal sealed partial class Workbench
 
     private Departure AskDeparture(DocumentTab doc)
     {
+        if(doc.Archive!=null)
+        {
+            var choice=MessageBox.Show(this,Caption("Discard the unsaved scientific project? No automatic archive was saved.",
+                "放弃未另存的科学工程？没有自动保存这份归档。"),Caption("Unsaved science project","科学工程未保存"),
+                MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+            return choice==DialogResult.OK?Departure.Discard:Departure.Cancel;
+        }
         if(doc.WorkspacePatch!=null)
         {
             var discard=MessageBox.Show(this,Caption("Discard the unsaved matrix cell and close this tab? Matrix drafts are not autosaved.",
@@ -315,6 +337,7 @@ internal sealed partial class Workbench
 
     private bool FinalizeDeparture(DocumentTab doc,Departure action)
     {
+        if(doc.Archive!=null)return action==Departure.Discard;
         if(doc.WorkspacePatch!=null)return action==Departure.Discard;
         if(!doc.Dirty)return true;
         if(action==Departure.Keep)return PersistDraft(doc,true);
@@ -331,7 +354,9 @@ internal sealed partial class Workbench
     private bool TryCloseTab(DocumentTab doc,Func<DocumentTab,Departure> decide)
     {
         if(!documents.Contains(doc) || (busy&&!allowTabDuringRequest))return false;
-        if(HasUnsaved(doc) && !FinalizeDeparture(doc,decide(doc)))return false;
+        if((HasUnsaved(doc)||NeedsScienceDeparture(doc))&&!FinalizeDeparture(doc,decide(doc)))return false;
+        if(archiveController!=null)archiveController.Close(doc.Id);
+        CancelScienceRevision(doc);
         CancelScriptRun(doc,false); doc.Revision++; doc.DraftDue=null;
         doc.Editor.ResetHistory();
         InvalidateWorkspace(doc);
@@ -351,7 +376,7 @@ internal sealed partial class Workbench
         var actions=new List<KeyValuePair<DocumentTab,Departure>>();
         foreach(var doc in documents)
         {
-            if(!HasUnsaved(doc))continue;
+            if(!HasUnsaved(doc)&&!NeedsScienceDeparture(doc))continue;
             var chosen=decide(doc);
             if(chosen==Departure.Cancel)return false;
             actions.Add(new KeyValuePair<DocumentTab,Departure>(doc,chosen));

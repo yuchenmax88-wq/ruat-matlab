@@ -56,6 +56,7 @@ internal sealed partial class Workbench
         if(doc.Path==null)return;
         doc.Revision++;
         CancelScriptRun(doc,false);
+        CancelScienceRevision(doc);
         InvalidateDraftCheck(doc);
         doc.Dirty=doc.Editor.Text!=doc.Initial;
         InvalidateWorkspace(doc);

@@ -1,7 +1,16 @@
+#[path = "workbench_contour.rs"]
+mod contour;
 #[path = "workbench_gain.rs"]
 mod gain;
 #[path = "workbench_graph_debug.rs"]
 mod graph_debug;
+#[path = "workbench_science_processing.rs"]
+mod processing;
+#[path = "workbench_science.rs"]
+mod science;
+#[path = "workbench_science_series.rs"]
+mod series;
+pub(crate) use science::{execute_categories, execute_histogram, execute_scatter};
 #[path = "workbench_script.rs"]
 mod script;
 #[path = "engineering_project/storage.rs"]
@@ -199,6 +208,51 @@ pub(crate) fn execute(args: &[OsString]) -> Result<u8> {
     let tail = &args[2.min(args.len())..];
     if action == "live-graph" && tail.is_empty() {
         return graph_debug::execute();
+    }
+    if action == "science-fiber-contour" {
+        return contour::execute(tail);
+    }
+    if action == "science-categories" {
+        return execute_categories(tail, true);
+    }
+    if action == "science-histogram" {
+        return execute_histogram(tail, true);
+    }
+    if action == "science-scatter" {
+        return execute_scatter(tail, true);
+    }
+    if action == "science-columns" {
+        return science::inspect_mapped(tail);
+    }
+    if action == "science-frozen-csv" || action == "science-frozen-mapped" {
+        return science::execute_frozen(tail, action == "science-frozen-mapped");
+    }
+    if action == "science-mapped" {
+        return science::execute_mapped(tail);
+    }
+    if action == "science-data" {
+        return science::execute(tail);
+    }
+    if action == "science-xlsx-projection" {
+        return science::execute_xlsx_projection(tail);
+    }
+    if matches!(
+        action,
+        "science-project-stage"
+            | "science-project-save"
+            | "science-project-open"
+            | "science-project-preview"
+    ) {
+        return science::execute_legacy_project(action, tail);
+    }
+    if action == "science-series-process" {
+        return series::execute(tail);
+    }
+    if action == "science-project-process" {
+        return processing::execute(tail);
+    }
+    if action == "science-legacy" {
+        return science::execute_legacy(tail);
     }
     if matches!(action, "session-script-run" | "session-script-save") {
         return script::execute(action, tail);

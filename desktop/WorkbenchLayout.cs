@@ -16,6 +16,7 @@ internal sealed partial class Workbench
     private LayoutPreference layoutPreference=LayoutPreference.Default;
     private bool layoutReady,layoutApplying,layoutRevealed,treeDragging,resultDragging;
     private string layoutWarning;
+    private bool surfaceDockFocus,surfaceDockManual;
 
     private void FitInitialWindow()
     {
@@ -71,7 +72,11 @@ internal sealed partial class Workbench
         };
         resultSplit.SplitterMoved+=(s,e)=>{
             bool save=resultDragging;resultDragging=false;
-            if(save&&layoutReady&&!layoutApplying)CommitLayout(CaptureLayout());
+            if(save&&layoutReady&&!layoutApplying)
+            {
+                surfaceDockManual=surfaceDockFocus;
+                CommitLayout(CaptureLayout());
+            }
         };
         ResizeEnd+=(s,e)=>{if(layoutReady&&!layoutApplying)ApplyLayoutPreference();};
         Shown+=(s,e)=>{
@@ -125,7 +130,8 @@ internal sealed partial class Workbench
     {
         return new LayoutPreference(!projectSplit.Panel1Collapsed,layoutPreference.Results,
             MeasuredRatio(projectSplit,layoutPreference.Left,LayoutPreference.LeftMin,LayoutPreference.LeftMax),
-            MeasuredRatio(resultSplit,layoutPreference.Top,LayoutPreference.TopMin,LayoutPreference.TopMax));
+            surfaceDockFocus&&!surfaceDockManual?layoutPreference.Top:
+                MeasuredRatio(resultSplit,layoutPreference.Top,LayoutPreference.TopMin,LayoutPreference.TopMax));
     }
 
     private void ApplyLayoutPreference()
@@ -137,7 +143,7 @@ internal sealed partial class Workbench
             resultSplit.Panel2Collapsed=!layoutPreference.Results&&!layoutRevealed;
             PlaceSplit(projectSplit,layoutPreference.Left);
             projectSplit.PerformLayout();
-            PlaceSplit(resultSplit,layoutPreference.Top);
+            PlaceSplit(resultSplit,surfaceDockFocus&&!surfaceDockManual?Math.Min(layoutPreference.Top,300):layoutPreference.Top);
             UpdateLayoutMenu();
         }
         finally {layoutApplying=false;treeDragging=resultDragging=false;}
@@ -150,6 +156,13 @@ internal sealed partial class Workbench
         ApplyLayoutPreference();
         layoutWarning=layoutStore.Save(next);
         UpdateLayoutMenu();
+    }
+
+    private void FocusSurfaceDock(bool focus)
+    {
+        if(surfaceDockFocus==focus)return;
+        surfaceDockFocus=focus;surfaceDockManual=false;
+        if(layoutReady)ApplyLayoutPreference();
     }
 
     private void RevealResultDock()

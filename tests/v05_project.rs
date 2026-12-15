@@ -195,7 +195,7 @@ fn status(r: Output, code: i32) -> String {
 }
 
 #[test]
-fn narrow_v05_cli_retains_workbench_without_later_feature_routes() {
+fn science_cli_scope_preserves_workbench_without_exposing_later_features() {
     let help = status(cli(&["--help"], None), 0);
     let workbench_help = status(cli(&["workbench", "help"], None), 0);
     assert!(help.contains("ruat workbench help"));
@@ -207,11 +207,24 @@ fn narrow_v05_cli_retains_workbench_without_later_feature_routes() {
     for command in [
         "data",
         "data-mapped",
+        "scatter",
+        "histogram",
+        "categories",
         "fiber",
         "legacy-fiber",
-        "canvas",
-        "physics",
     ] {
+        assert!(
+            help.lines()
+                .any(|line| line.starts_with(&format!("ruat {command} "))
+                    || line.starts_with(&format!("ruat {command}|")))
+        );
+        let body = status(cli(&[command], None), 2);
+        assert!(body.contains(r#""status":"error""#), "{command}: {body}");
+    }
+    let script = status(cli(&["workbench", "session-script-run"], Some("A=2;")), 0);
+    assert!(script.contains(r#""status":"computed""#));
+    assert!(script.contains(r#""data":[2]"#));
+    for command in ["canvas", "physics"] {
         assert!(
             !help
                 .lines()
@@ -224,7 +237,6 @@ fn narrow_v05_cli_retains_workbench_without_later_feature_routes() {
         "live-canvas",
         "session-canvas",
         "session-canvas-check",
-        "science-data",
         "session-science-project-open",
     ] {
         assert!(!workbench_help.contains(&format!("ruat workbench {command} ")));

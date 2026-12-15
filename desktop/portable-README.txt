@@ -36,11 +36,25 @@ restoring or saving a script never runs it. Save As writes a new .m name.
 Failed, cancelled or obsolete results never update the next tab. Desktop
 script output is bounded; larger supported scripts may use ruat calc.
 
-This package does not include an installer, a live graphical Canvas, a MATLAB
-file adapter, or newer scientific plotting and physics previews. An explicitly
-compatible source model and supported graph debugger are separate features,
-not a generic MATLAB runtime or unrestricted script debugger. The separate
-offline workspace HTML can be built from the source release; it is not in this ZIP.
+Science imports and plots
+-------------------------
+Import supported CSV, explicitly mapped delimited TXT, or a restricted XLSX
+range without running Excel or its formulas. Analyze original observations
+with bounded line fitting and smoothing. Local .rusp optical-fibre archives
+reopen frozen measurements without rereading the original path. PNG/SVG
+export is available for supported views, including a single captured row
+with its smooth points and dual-Y for ordinary linear CSV. Other modes may
+be preview only. Optional monitoring is off by default and runs briefly only
+for the active ordinary local CSV; it does not use a background file watcher
+or read archived sources. The tested optical-fibre grid renders 3D at 8,192
+cells and falls back to 2D at 8,704 cells; this is not a general size or speed
+guarantee.
+
+This package is not an installer and does not include the graphical Canvas,
+a MATLAB file adapter, or topology-based physics previews. A compatible
+source model and supported graph debugger are separate features, not a
+generic MATLAB runtime or unrestricted script debugger. The separate offline
+workspace HTML can be built from the source release; it is not in this ZIP.
 
 Local state is stored separately from the unpacked folder:
 - Source recovery: %LOCALAPPDATA%\RUAT\Workbench\Drafts\v1

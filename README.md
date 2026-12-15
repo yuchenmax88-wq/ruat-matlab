@@ -2,7 +2,7 @@
 
 **继续开发**　[当前进度与下一步](docs/PROGRESS.md) · [换设备或会话](docs/CONTINUE.md) · [V0.4 至 V2.0 路线图](docs/ROADMAP.md) · [Codex 协作约定](AGENTS.md)
 
-> **RUAT 0.5.0** 提供 Windows x64 原生工作台。可打开受支持的信号图和方程工程，检查模型与工作区，编辑后另存，再用同包 CLI 离线复算。平台与复现方式见[桌面工作台](desktop/README.md)、[便携复现](docs/PORTABLE-WINDOWS.md)和[验收边界](docs/V05-ACCEPTANCE.md)。
+> **RUAT 0.6.0** 在 Windows x64 原生工作台加入科学绘图和原始观测分析。支持普通 CSV、显式列映射的分隔文本和受限 XLSX；可将选定光纤数据冻结为 `.rusp`，移走原文件后离线重开。支持范围、下载文件哈希和复验方式见 [V0.6 验收](docs/V06-ACCEPTANCE.md)。原有工程、工作区、同包 CLI 和独立离线 HTML 保留。
 
 RUAT 用 Rust 自研轻量数值和仿真内核。桌面支持多标签、源稿诊断、有限的 Gain 属性与单格矩阵编辑，以及信号图的边界级单步；冻结工作区的单行实标量表达式预览不会修改保存的变量。模型工程与独立的 RUAT 原生脚本分开处理。可在多个标签打开和编辑受限 `.m` 脚本、另存新文件，在明确点击运行后由同一 Rust 工作区计算；打开、恢复和另存都不会执行脚本。运行 `ruat workbench help` 查看工程命令；桌面脚本支持范围见[验收边界](docs/V05-ACCEPTANCE.md)。旧 CLI 和轻量离线网页仍可使用；本版不包含通用拖拽建模、MATLAB 解释器或通用 DAE。
 

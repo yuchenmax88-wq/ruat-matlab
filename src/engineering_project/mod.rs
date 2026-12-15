@@ -2,7 +2,9 @@
 //! and simulation: no paths, file or process access in the Rust engine.
 mod binding_view;
 mod evidence;
+mod science;
 pub use evidence::{CheckReport, Evidence, Reference, ReferenceStatus};
+pub use science::{MAX_SCIENCE_PROJECT_BYTES, SCIENCE_PROJECT_HEADER, ScienceProject};
 
 use crate::{
     Catalog, Model, PROJECT_LIMIT, Project, Result, Waveforms, Workspace,

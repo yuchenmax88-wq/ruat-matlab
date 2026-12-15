@@ -222,6 +222,19 @@ internal sealed partial class Workbench
         foreach(ListViewItem row in bindingList.Items)
             row.ForeColor=BindingColor((string)row.Tag);
         wave.SetPresentation(palette,appearance.Chinese);
+        CancelFiberPng();
+        sciencePlot.Present(palette,appearance.Chinese);
+        scienceSurface.Present(palette,appearance.Chinese);
+        overlayPlot.Present(palette,appearance.Chinese);
+        scatterPlot.Present(palette,appearance.Chinese);
+        histPlot.Present(palette,appearance.Chinese);
+        catPlot.Present(palette,appearance.Chinese);
+        heatPlot.Present(palette,appearance.Chinese);
+        PresentFiberHeat(Active);
+        contourPlot.Present(palette,appearance.Chinese);
+        PresentContour(Active);
+        PresentScatter(Active);PresentHistogram(Active);PresentCategory(Active);
+        PresentScienceSurface(Active);
         QueueSyntax(Active);
         Invalidate(true);
     }

@@ -1,5 +1,6 @@
 mod analysis;
 mod console;
+mod mapped_cli;
 mod workbench_cli;
 use ruat::{
     Catalog, DATABASE_LIMIT, Database, Matrix, Model, PROJECT_LIMIT, Project, Result, Run,
@@ -202,6 +203,56 @@ fn pack(args: &[std::ffi::OsString]) -> Result<u8> {
     Ok(0)
 }
 
+fn data_time(s: &str) -> Result<(f64, bool)> {
+    if let Ok(x) = s.parse::<f64>() {
+        if x.is_finite() {
+            return Ok((x, false));
+        }
+        return Err("time must be finite".into());
+    }
+    ruat::data::parse_timestamp(s)
+        .map(|x| (x, true))
+        .map_err(|e| e.to_string())
+}
+
+fn fiber_times(times: &std::ffi::OsStr) -> Result<Vec<(f64, bool)>> {
+    times
+        .to_str()
+        .ok_or("invalid time list")?
+        .split(',')
+        .take(ruat::data::MAX_BINS + 1)
+        .map(data_time)
+        .collect()
+}
+fn fiber_options(options: &[std::ffi::OsString]) -> Result<ruat::data::ProjectionOptions> {
+    let value = |v: &std::ffi::OsStr| {
+        v.to_str()
+            .and_then(|s| s.parse::<f64>().ok())
+            .ok_or("invalid fiber numerical option")
+    };
+    let (max_gap_s, accepted_range) = match options {
+        [] => (None, None),
+        [gap] => (Some(value(gap)?), None),
+        [gap, min, max] => (Some(value(gap)?), Some((value(min)?, value(max)?))),
+        _ => return Err("fiber options require gap alone or gap + min + max".into()),
+    };
+    Ok(ruat::data::ProjectionOptions {
+        max_gap_s,
+        accepted_range,
+    })
+}
+fn fiber_output(result: &ruat::data::Projection, html: bool) -> Result<u8> {
+    let mut writer = std::io::BufWriter::new(std::io::stdout().lock());
+    if html {
+        result.write_html(&mut writer)
+    } else {
+        result.write_csv(&mut writer)
+    }
+    .map_err(|e| e.to_string())?;
+    writer.flush().map_err(|e| e.to_string())?;
+    Ok(0)
+}
+
 fn execute() -> Result<u8> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     if args.len() == 1 && (args[0] == "--version" || args[0] == "-V") {
@@ -210,10 +261,102 @@ fn execute() -> Result<u8> {
     }
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "RUAT {}\nruat workbench help\nruat graph FILE [NEW_OUTPUT_DIR]\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
+            "RUAT {}\nruat data CSV START END BINS\nruat data-mapped FILE DELIMITER HEADER TIME_COL VALUE_COL UNIT AXIS ZONE START END BINS\nruat scatter FILE DELIMITER HEADER X_COL Y_COL X_UNIT Y_UNIT\nruat histogram FILE DELIMITER HEADER COLUMN UNIT LOW HIGH BINS\nruat categories FILE DELIMITER HEADER COLUMN\nruat fiber|fiber-html CSV TIME[,TIME...] [MAX_GAP_S [MIN MAX]]\nruat legacy-fiber|legacy-fiber-html CSV FIRST_ROW LAST_ROW OFFSET UNIT [TIMES|-] [MAX_GAP_S [MIN MAX]]\nruat workbench help\nruat graph FILE [NEW_OUTPUT_DIR]\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(0);
+    }
+    if args[0] == "categories" {
+        return workbench_cli::execute_categories(&args[1..], false);
+    }
+    if args[0] == "histogram" {
+        return workbench_cli::execute_histogram(&args[1..], false);
+    }
+    if args[0] == "scatter" {
+        return workbench_cli::execute_scatter(&args[1..], false);
+    }
+    if args[0] == "data-mapped" {
+        return mapped_cli::execute(&args[1..]);
+    }
+    if args[0] == "data" {
+        let [_, path, start, end, bins] = args.as_slice() else {
+            return Err("data CSV START_S END_S BINS".into());
+        };
+        let (start, start_is_date) = data_time(start.to_str().ok_or("invalid start")?)?;
+        let (end, end_is_date) = data_time(end.to_str().ok_or("invalid end")?)?;
+        let bins = bins
+            .to_str()
+            .and_then(|s| s.parse().ok())
+            .ok_or("invalid bin count")?;
+        let config = ruat::data::Window::new(start, end, bins).map_err(|e| e.to_string())?;
+        let input =
+            fs::File::open(path).map_err(|e| format!("{}: {e}", Path::new(path).display()))?;
+        let output = ruat::data::analyze(std::io::BufReader::new(input), config)
+            .map_err(|e| e.to_string())?;
+        let mut writer = std::io::BufWriter::new(std::io::stdout().lock());
+        if output.time_axis == ruat::data::TimeAxis::Seconds && (start_is_date || end_is_date) {
+            return Err("calendar boundary requires a timestamp CSV axis".into());
+        }
+        output.write_json(&mut writer).map_err(|e| e.to_string())?;
+        writer.flush().map_err(|e| e.to_string())?;
+        return Ok(0);
+    }
+    if args[0] == "fiber" || args[0] == "fiber-html" {
+        let [_, path, times, options @ ..] = args.as_slice() else {
+            return Err("fiber|fiber-html CSV TIME[,TIME...] [MAX_GAP_S [MIN MAX]]".into());
+        };
+        let parsed = fiber_times(times)?;
+        let times: Vec<_> = parsed.iter().map(|&(s, _)| s).collect();
+        let config = fiber_options(options)?;
+        let input =
+            fs::File::open(path).map_err(|e| format!("{}: {e}", Path::new(path).display()))?;
+        let result = ruat::data::project_fiber(std::io::BufReader::new(input), &times, config)
+            .map_err(|e| e.to_string())?;
+        if result.time_axis == ruat::data::TimeAxis::Seconds && parsed.iter().any(|(_, date)| *date)
+        {
+            return Err("calendar request requires a timestamp CSV axis".into());
+        }
+        return fiber_output(&result, args[0] == "fiber-html");
+    }
+    if args[0] == "legacy-fiber" || args[0] == "legacy-fiber-html" {
+        let [_, path, first, last, offset, unit, tail @ ..] = args.as_slice() else {
+            return Err("legacy-fiber|legacy-fiber-html CSV FIRST_ROW LAST_ROW OFFSET UNIT [TIMES|-] [MAX_GAP_S [MIN MAX]]".into());
+        };
+        let row = |v: &std::ffi::OsStr| {
+            v.to_str()
+                .and_then(|s| s.parse::<usize>().ok())
+                .ok_or("invalid inclusive sheet row")
+        };
+        let zone = offset.to_str().ok_or("invalid source offset")?;
+        let zone = (zone != "source").then_some(zone);
+        let unit = unit.to_str().ok_or("invalid temperature unit")?;
+        let (times, opts) = match tail.split_first() {
+            None => (None, &[][..]),
+            Some((times, opts)) if times == "-" => (None, opts),
+            Some((times, opts)) => (
+                Some(
+                    fiber_times(times)?
+                        .into_iter()
+                        .map(|(t, _)| t)
+                        .collect::<Vec<_>>(),
+                ),
+                opts,
+            ),
+        };
+        let input =
+            fs::File::open(path).map_err(|e| format!("{}: {e}", Path::new(path).display()))?;
+        let table = ruat::data::LegacyFiber::read(
+            std::io::BufReader::new(input),
+            row(first)?,
+            row(last)?,
+            zone,
+            unit,
+        )
+        .map_err(|e| e.to_string())?;
+        let result = table
+            .project(times.as_deref(), fiber_options(opts)?)
+            .map_err(|e| e.to_string())?;
+        return fiber_output(&result, args[0] == "legacy-fiber-html");
     }
     if args[0] == "workbench" {
         return workbench_cli::execute(&args);

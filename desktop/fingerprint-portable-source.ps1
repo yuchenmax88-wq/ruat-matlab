@@ -45,7 +45,7 @@ Push-Location -LiteralPath $root
 try {
     $fixed=@(
         'Cargo.toml','Cargo.lock','LICENSE',
-        'src/report.html',
+        'src/report.html','tools/xlsx/XlsxPackage.cs',
         'ui/bridge.rs','ui/workbench.html','examples/offline.rs','data/catalog.tsv','projects/rc.ruat',
         'examples/fit.m','examples/solve.m','examples/signal.m','examples/frequency.m','examples/sparse.m',
         'desktop/build.ps1','desktop/model-library.tsv','desktop/portable-rust-inputs.txt',

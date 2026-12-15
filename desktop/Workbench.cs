@@ -60,6 +60,12 @@ internal sealed partial class Workbench : Form
         InstallDatabasePanel(tabs);
         InstallNativeDebug(tabs);
         InstallGainProperties(tabs);
+        InstallScience(tabs,buttons);
+        InstallScatter(tabs);
+        InstallHistogram(tabs);
+        InstallCategory(tabs);
+        InstallFiberHeatmap(tabs);
+        InstallFiberContour(tabs);
 
         body.Panel2.Controls.Add(tabs);
         Controls.Add(root); Controls.Add(state); Controls.Add(RecoveryBar()); Controls.Add(buttons);
@@ -84,7 +90,7 @@ internal sealed partial class Workbench : Form
             }
             if(busy || !CloseAllDocuments(AskDeparture)) e.Cancel=true;
         };
-        Disposed+=(o,e)=>draftTimer.Dispose();
+        Disposed+=(o,e)=>{draftTimer.Dispose();CancelArchiveRead();if(archiveController!=null)archiveController.Dispose();};
         DescribeRecovery(Active,null);
         RefreshControls();
     }
@@ -108,7 +114,7 @@ internal sealed partial class Workbench : Form
         var doc=Active;
         bool editable=!busy||allowTabDuringRequest;
         open.Enabled=!busy; modelLibraryButton.Enabled=!busy;
-        save.Enabled=!busy&&doc.Path!=null;
+        save.Enabled=!busy&&(doc.Path!=null||doc.Archive!=null);
         run.Enabled=!busy&&doc.Path!=null&&(doc.IsScript||!HasUnsaved(doc));
         export.Enabled=!busy&&doc.Path!=null&&!doc.IsScript&&!HasUnsaved(doc);
         ShowScriptControls(doc);
@@ -120,9 +126,10 @@ internal sealed partial class Workbench : Form
         RefreshNativeDebug(doc);
         documentTabs.Enabled=editable;
         closeTabButton.Enabled=editable&&documents.Contains(doc);
-        foreach(var d in documents)d.Editor.ReadOnly=!editable||d.WorkspacePatch!=null;
+        foreach(var d in documents)d.Editor.ReadOnly=!editable||d.Archive!=null||d.WorkspacePatch!=null;
         RefreshSourceHistoryControls();
         RefreshSourceToolsControls(doc);
+        RefreshScienceControls();
     }
 
     private async Task Ui(Func<Task> action,bool whileRunning=false)
@@ -150,7 +157,7 @@ internal sealed partial class Workbench : Form
 
     private async Task OpenDialog()
     {
-        using(var dialog=new OpenFileDialog {Title=Caption("Open RUAT project, model or script","打开 RUAT 工程、模型或脚本"),Filter=Caption("RUAT files|*.ruaw;*.ruat;*.graph;*.m|All files|*.*","RUAT 文件|*.ruaw;*.ruat;*.graph;*.m|所有文件|*.*"),CheckFileExists=true})
+        using(var dialog=new OpenFileDialog {Title=Caption("Open RUAT project, model or script","打开 RUAT 工程、模型或脚本"),Filter=Caption("RUAT files|*.ruaw;*.ruat;*.graph;*.m;*.rusp|All files|*.*","RUAT 文件|*.ruaw;*.ruat;*.graph;*.m;*.rusp|所有文件|*.*"),CheckFileExists=true})
         {
             if(dialog.ShowDialog(this)==DialogResult.OK)await OpenWorkbenchInput(dialog.FileName);
         }
@@ -158,7 +165,8 @@ internal sealed partial class Workbench : Form
 
     private async Task OpenWorkbenchInput(string path)
     {
-        if(ScriptPath(path))await OpenScript(path);
+        if(ScienceArchivePath(path))await OpenScienceArchive(path);
+        else if(ScriptPath(path))await OpenScript(path);
         else await OpenProject(path,null,true);
     }
 
@@ -176,6 +184,8 @@ internal sealed partial class Workbench : Form
     private async Task<bool> OpenProject(string path,string chosenCatalog,bool allowPrompt,DocumentTab replacing=null)
     {
         path=Path.GetFullPath(path);
+        if(ScienceArchivePath(path)||replacing!=null&&replacing.Archive!=null)
+            throw new InvalidOperationException("A scientific archive is not a model editor input.");
         if(ScriptPath(path))throw new InvalidOperationException("An independent script is not an engineering project.");
         if(String.Equals(Path.GetExtension(path),".canvas",StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException(Caption("RUAT Workbench opens .ruaw, .graph or .ruat files, not standalone .canvas drafts.",
@@ -224,6 +234,7 @@ internal sealed partial class Workbench : Form
 
     private async Task SaveDialog()
     {
+        if(Active.Archive!=null){await ChooseScienceArchiveSave();return;}
         if(Active.IsScript){await SaveScriptDialog();return;}
 
         using (var dialog = new SaveFileDialog {
@@ -246,7 +257,7 @@ internal sealed partial class Workbench : Form
     {
         var doc=Active;
         dest=Path.GetFullPath(dest);
-        if(doc.Path==null||doc.IsScript)throw new InvalidOperationException("No active project document.");
+        if(doc.Path==null||doc.IsScript||doc.Archive!=null||ScienceArchivePath(dest))throw new InvalidOperationException("Save a model as a new .ruaw project, not a .rusp.");
 
         if(documents.Exists(other=>other!=doc&&String.Equals(other.Path,dest,StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("That path already has an open tab.");
@@ -467,7 +478,7 @@ internal static class Program
             args[0]=="--self-test-draft"||args[0]=="--self-test-model-library"||args[0]=="--self-test-tabs"||
             args[0]=="--self-test-diagnostics"||args[0]=="--self-test-workspace"||args[0]=="--self-test-source"||
             args[0]=="--self-test-database"||args[0]=="--self-test-layout"||args[0]=="--self-test-debug"||
-            args[0]=="--self-test-appearance"||args[0]=="--self-test-source-history"||args[0]=="--self-test-gain"||args[0]=="--self-test-script");
+            args[0]=="--self-test-appearance"||args[0]=="--self-test-source-history"||args[0]=="--self-test-gain"||args[0]=="--self-test-script"||args[0]=="--self-test-categories"||args[0]=="--self-test-histogram"||args[0]=="--self-test-scatter"||args[0]=="--self-test-xlsx"||args[0]=="--self-test-overlay"||args[0]=="--self-test-mapped-table"||args[0]=="--self-test-narrow-figure"||args[0]=="--self-test-fiber-svg"||args[0]=="--self-test-fiber-png"||args[0]=="--self-test-fiber-contour"||args[0]=="--self-test-fiber-heatmap"||args[0]=="--self-test-fiber-surface"||args[0]=="--self-test-legacy-science"||args[0]=="--self-test-science");
         if(!test&&args.Length!=0&&args[0].StartsWith("--",StringComparison.Ordinal))return 2;
         try
         {
@@ -515,6 +526,76 @@ internal static class Program
                     {
                         if(args.Length!=3)return 2;
                         window.SelfTestScript(args[1],args[2]);
+                    }
+                    else if(args[0]=="--self-test-categories")
+                    {
+                        if(args.Length!=5)return 2;
+                        window.SelfTestCategories(args[1],args[2],args[3],args[4]);
+                    }
+                    else if(args[0]=="--self-test-histogram")
+                    {
+                        if(args.Length!=5)return 2;
+                        window.SelfTestHistogram(args[1],args[2],args[3],args[4]);
+                    }
+                    else if(args[0]=="--self-test-scatter")
+                    {
+                        if(args.Length!=5)return 2;
+                        window.SelfTestScatter(args[1],args[2],args[3],args[4]);
+                    }
+                    else if(args[0]=="--self-test-xlsx")
+                    {
+                        if(args.Length!=5)return 2;
+                        window.SelfTestXlsx(args[1],args[2],args[3],args[4]);
+                    }
+                    else if(args[0]=="--self-test-overlay")
+                    {
+                        if(args.Length!=8)return 2;
+                        window.SelfTestScienceOverlay(args[1],args[2],args[3],args[4],args[5],args[6],args[7]);
+                    }
+                    else if(args[0]=="--self-test-mapped-table")
+                    {
+                        if(args.Length!=5)return 2;
+                        window.SelfTestMapped(args[1],args[2],args[3],args[4]);
+                    }
+                    else if(args[0]=="--self-test-narrow-figure")
+                    {
+                        if(args.Length!=8)return 2;
+                        window.SelfTestNarrowFigure(args[1],args[2],args[3],args[4],args[5],args[6],args[7]);
+                    }
+                    else if(args[0]=="--self-test-fiber-svg")
+                    {
+                        if(args.Length!=7)return 2;
+                        window.SelfTestFiberSvg(args[1],args[2],args[3],args[4],args[5],args[6]);
+                    }
+                    else if(args[0]=="--self-test-fiber-png")
+                    {
+                        if(args.Length!=7)return 2;
+                        window.SelfTestFiberPng(args[1],args[2],args[3],args[4],args[5],args[6]);
+                    }
+                    else if(args[0]=="--self-test-fiber-contour")
+                    {
+                        if(args.Length!=5)return 2;
+                        window.SelfTestFiberContour(args[1],args[2],args[3],args[4]);
+                    }
+                    else if(args[0]=="--self-test-fiber-heatmap")
+                    {
+                        if(args.Length!=5)return 2;
+                        window.SelfTestFiberHeatmap(args[1],args[2],args[3],args[4]);
+                    }
+                    else if(args[0]=="--self-test-fiber-surface")
+                    {
+                        if(args.Length!=7)return 2;
+                        window.SelfTestFiberSurface(args[1],args[2],args[3],args[4],args[5],args[6]);
+                    }
+                    else if(args[0]=="--self-test-legacy-science")
+                    {
+                        if(args.Length!=7)return 2;
+                        window.SelfTestLegacyScience(args[1],args[2],args[3],args[4],args[5],args[6]);
+                    }
+                    else if(args[0]=="--self-test-science")
+                    {
+                        if(args.Length!=7)return 2;
+                        window.SelfTestScience(args[1],args[2],args[3],args[4],args[5],args[6]);
                     }
                     else if(args[0]=="--self-test-gain")
                     {

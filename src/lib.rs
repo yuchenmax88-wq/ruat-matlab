@@ -2,6 +2,7 @@
 mod array;
 mod catalog;
 pub mod control;
+pub mod data;
 pub mod diagnostic;
 pub mod graph;
 pub mod limits;

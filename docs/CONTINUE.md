@@ -79,6 +79,8 @@ cargo run --offline --locked --example offline
 node validation/offline.mjs
 ```
 
+V0.6.0 的工作台与数据验收见 [V0.6 验收](V06-ACCEPTANCE.md)。复核已验 Windows ZIP 时，解包到新目录，再把原生、科学二维与科学三维脚本指向同一对 `RUAT.Workbench.exe` 和 `ruat.exe`。独立 `RUAT-0.6.0.html` 不在 ZIP 内；不要用历史预览代替任一工件，或把旧版本 CI 当成本版本证据。接续新里程碑时，按[进度页](PROGRESS.md)先建立独立的 V0.7 验收范围。
+
 ## 3. 结束会话或换机前
 
 1. 对照[协作约定](../AGENTS.md)更新开发分支进度页。标明已验证、进行中、阻塞和第一个可执行动作。任务变更原因和测试证据跟代码一起保留。
