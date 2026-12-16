@@ -2,6 +2,8 @@
 
 本记录说明选择自研的依据。外部项目只用于前期调研，之前的拼装原型与 ruat-matlab 独立。初版不带入其代码、参数文件或验证结果。
 
+后续参考：见[OpenMat、RunMat 与 MatRust-Studio](RUST-MATLAB-REFERENCES.md)，其中区分上游自述、RUAT 取舍与待跑的验收。
+
 | 调研快照 | 核对范围 | 对新项目的启发 |
 |---|---|---|
 | [MatCraft ade42b1](https://github.com/NibrasAz7/matcraft/tree/ade42b1) | 单独构建过 matcore。完整语言模块存在同级目录依赖 | 数值库不能依赖 GUI，基础工程需离线可测 |
