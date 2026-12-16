@@ -1,0 +1,14 @@
+# Opt-in bounded backward Euler for regular RLC circuits
+
+A deck with the authored line below selects backward Euler for this circuit only. The existing time declaration is still required. All existing decks without this line use the previous analysis unchanged.
+
+    analysis dae-be
+    time 0.1 s 0.325 s
+
+The supported family is grounded fixed positive resistors, independent fixed ideal voltage sources, at most one capacitor and at most one inductor. At least one storage branch must be present. A physically well-posed circuit need not have a resistor or a source. AC sources, controlled sources, switches, probes and diodes cannot be composed with this analysis. This is a bounded regular index-one full MNA solve, not a general DAE, nonlinear integrator, sparse solve, or automatic method choice.
+
+All branch voltages and currents are oriented FROM to TO. The unknowns are non-reference node voltages and physical currents through ideal sources, C and L. At t=0 the same KCL and fixed-source equations hold, with authored capacitor voltage and inductor current as explicit rows. The raw capacitor current and inductor voltage at this first point give real initial rates. Compatible ideal clamping of the C state, L-only return cutsets, dependent ideal-source loops, undriven gauge islands and incompatible authored states are refused rather than projected, reset, or regularized.
+
+Each later point solves all MNA rows together, with u_C - (h/C)*i_C = u_C_previous and i_L - (h/L)*v_L = i_L_previous. Original path voltages, ground-inclusive nodal balance, branch laws and raw previous-state differences are checked after solving. The requested end is retained: an ordinary last partial interval uses its actual adjacent time difference. An uncertifiably small interval, including a one-ULP remainder, is refused without publication. Bounds include 8,192 true intervals, checked dense work of at most 100 million step-dimension-cubed units, physical/parser caps, and the existing waveform and audit resource caps. There is no alternate solve or hidden conductance.
+
+The unchecked result has an oriented physical audit, state/step waveforms, typed present storage and its t0 rates, and solver residual maxima in original units. Initial step is zero; the corresponding physical endpoint currents and voltages remain populated. Absent storage has a null typed entry and zero dedicated trace slots. Source work and resistor heat use signed right-endpoint integration over actual intervals. The extra cumulative backward-Euler numerical dissipation is computed directly as half C times delta-u squared plus half L times delta-i squared per step. It is not a physical resistor. The signed balance compares initial stored energy plus source work against final stored energy, resistor heat and this numerical dissipation separately. Any error refuses to publish a result directory.

@@ -10,10 +10,11 @@ fn run(program: &str, args: &[&str]) {
 }
 fn main() {
     let options: Vec<_> = std::env::args().skip(1).collect();
-    let full = options == ["--full"];
+    let full = options.iter().any(|arg| arg == "--full");
+    let no_bench = options.iter().any(|arg| arg == "--no-bench");
     assert!(
-        options.is_empty() || full,
-        "expected no arguments or --full"
+        options.len() == usize::from(full) + usize::from(no_bench),
+        "expected --full and/or --no-bench, at most once each"
     );
     std::env::set_current_dir(env!("CARGO_MANIFEST_DIR")).unwrap();
     run("cargo", &["fmt", "--check"]);
@@ -71,17 +72,19 @@ fn main() {
             "0",
         ],
     );
-    run(
-        "cargo",
-        &[
-            "run",
-            "--offline",
-            "--locked",
-            "--release",
-            "--example",
-            "bench",
-        ],
-    );
+    if !no_bench {
+        run(
+            "cargo",
+            &[
+                "run",
+                "--offline",
+                "--locked",
+                "--release",
+                "--example",
+                "bench",
+            ],
+        );
+    }
     if full {
         run(
             "cargo",

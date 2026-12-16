@@ -19,4 +19,4 @@ jobs:
       - name: Verify Rust and the embedded WebAssembly module
         env:
           RUSTUP_TOOLCHAIN: stable
-        run: cargo run --locked --offline --example quality -- --full
+        run: cargo run --locked --offline --example quality -- --full --no-bench

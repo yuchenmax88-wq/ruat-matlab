@@ -47,6 +47,17 @@ src/matrix.rs
 src/model.rs
 src/numeric.rs
 src/ode.rs
+src/physics.rs
+src/physics/ac.rs
+src/physics/bjt.rs
+src/physics/controlled.rs
+src/physics/dae_be.rs
+src/physics/diode.rs
+src/physics/network.rs
+src/physics/sensor.rs
+src/physics/sparse_dc.rs
+src/physics/switch.rs
+src/physics_cli.rs
 src/project.rs
 src/report.rs
 src/signal.rs

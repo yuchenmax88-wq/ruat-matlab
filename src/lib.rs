@@ -8,6 +8,7 @@ pub mod graph;
 pub mod graph_document;
 pub mod limits;
 pub mod ode;
+pub mod physics;
 mod signal;
 mod sparse;
 pub use sparse::{CgResult, CsrMatrix};

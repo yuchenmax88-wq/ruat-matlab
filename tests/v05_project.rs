@@ -223,7 +223,7 @@ fn science_cli_scope_preserves_workbench_without_exposing_later_features() {
     let script = status(cli(&["workbench", "session-script-run"], Some("A=2;")), 0);
     assert!(script.contains(r#""status":"computed""#));
     assert!(script.contains(r#""data":[2]"#));
-    for command in ["canvas", "physics", "mat4"] {
+    for command in ["canvas", "mat4"] {
         assert!(
             !help
                 .lines()
