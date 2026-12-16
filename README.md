@@ -2,7 +2,7 @@
 
 **用 Rust 在本地完成计算、绘图和工程仿真。** RUAT 将数值脚本、带单位的模型、工程数据和结果保存在可复算的流程里。Windows 原生工作台、命令行和单文件离线工作区共用 Rust 计算内核。运行不需要账号、网络或 MATLAB。
 
-[快速上手](#快速上手) · [v0.8.0 验收与支持范围](docs/V08-ACCEPTANCE.md) · [当前进度](docs/PROGRESS.md) · [研发路线图](docs/ROADMAP.md) · [MIT 许可证](LICENSE)
+[演示与截图](docs/demo/README.md) · [快速上手](#快速上手) · [v0.8.0 验收与支持范围](docs/V08-ACCEPTANCE.md) · [当前进度](docs/PROGRESS.md) · [研发路线图](docs/ROADMAP.md) · [MIT 许可证](LICENSE)
 
 ## v0.8.0 能做什么
 

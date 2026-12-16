@@ -1,0 +1,10 @@
+ruat-physics 1
+time 0.00001 s 0.030000000000000002 s
+ground G
+node Supply
+node N1
+node N2
+voltage Drive Supply G 5 V
+resistor R Supply N1 4 ohm
+inductor L N1 N2 10 mH 0 A
+capacitor C N2 G 100 uF 0 V

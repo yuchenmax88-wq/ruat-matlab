@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="RUAT v0.8.0 公开项目演示：单文件离线工作区、串联 RLC 文本算例和可核查的输出。">
+<meta name="color-scheme" content="light">
+<title>RUAT v0.8.0 · 项目演示</title>
+<style>
+:root {
+  --paper:#f6f8f6; --panel:#fff; --ink:#142625; --muted:#465a56;
+  --line:#d9e4df; --teal:#176257; --teal-dark:#0d4e44; --soft:#e6f1ec;
+  --code:#182927; --code-ink:#eff9f5; --radius:1.15rem;
+  font-family:system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink); background:var(--paper); scroll-padding-top:1rem;
+}
+* { box-sizing:border-box }
+body { margin:0; font-size:1rem; line-height:1.65; overflow-wrap:anywhere }
+a { color:var(--teal-dark); text-underline-offset:.2em }
+a:focus-visible, details:focus-visible, summary:focus-visible { outline:3px solid #b2681d; outline-offset:4px }
+a:hover { color:#0a3d35 }
+.wrap { width:min(calc(100% - 2rem),64rem); margin-inline:auto }
+.skip { position:absolute; inset:0 auto auto 1rem; transform:translateY(-150%); padding:.65rem .8rem; background:var(--panel) }
+.skip:focus { transform:translateY(0); z-index:1 }
+header { border-bottom:1px solid var(--line); background:var(--panel) }
+.bar { min-height:4rem; display:flex; align-items:center; justify-content:space-between; gap:.75rem; flex-wrap:wrap; padding-block:.65rem }
+.brand { font-size:1.05rem; font-weight:800; letter-spacing:.08em }
+.brand small { margin-inline-start:.45rem; font-weight:600; letter-spacing:0; color:var(--muted) }
+nav { display:flex; flex-wrap:wrap; gap:.3rem .95rem; font-size:.93rem }
+nav a { display:inline-flex; align-items:center; min-height:2.5rem }
+section { margin-block:2.5rem }
+.hero { margin-block:0; padding-block:clamp(2.8rem,8vw,6rem) 1.75rem }
+.hero-grid { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr); gap:clamp(1.2rem,4vw,2.5rem); align-items:center }
+.tag { display:inline-block; margin:0 0 .8rem; padding:.24rem .68rem; border-radius:.38rem; background:var(--soft); color:var(--teal-dark); font-size:.85rem; font-weight:730 }
+h1,h2,h3,p { margin-top:0 }
+h1 { margin-bottom:1.05rem; font-size:clamp(2.2rem,5.9vw,4.4rem); line-height:1.14; letter-spacing:-.035em }
+h2 { margin-bottom:.55rem; font-size:clamp(1.5rem,3.1vw,2.15rem); line-height:1.25 }
+h3 { margin-bottom:.4rem; font-size:1.05rem }
+.lead { max-width:39rem; color:var(--muted); font-size:clamp(1rem,2vw,1.15rem) }
+.buttons { display:flex; flex-wrap:wrap; align-items:center; gap:.7rem 1.15rem; margin-top:1.4rem }
+.button { display:inline-flex; align-items:center; justify-content:center; min-height:2.85rem; padding:.6rem 1rem; border-radius:.6rem; color:#fff; background:var(--teal); font-weight:720; text-decoration:none }
+.button:hover { background:var(--teal-dark); color:#fff }
+.flow, .card, .example { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius) }
+.flow { padding:1.25rem }
+.flow ol { list-style:none; margin:0; padding:0; display:grid; gap:.55rem }
+.flow li { display:grid; grid-template-columns:2rem minmax(0,1fr); align-items:baseline; gap:.6rem; padding:.62rem 0; border-top:1px solid var(--line) }
+.flow li:first-child { border-top:0 }
+.step { font:700 .85rem ui-monospace,Consolas,monospace; color:var(--teal-dark) }
+.flow p { margin:0; color:var(--muted); font-size:.9rem }
+.two { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1rem }
+.card { min-width:0; padding:1.2rem }
+.card p:last-child { margin:0 }
+.meta { color:var(--muted); font-size:.92rem }
+pre, code { font-family:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace }
+code { font-size:.9em }
+pre { white-space:pre; overflow-x:auto; overscroll-behavior-inline:contain; margin:.75rem 0; padding:1rem; border-radius:.65rem; color:var(--code-ink); background:var(--code); line-height:1.55; tab-size:2 }
+pre code { font-size:.85rem }
+.example { padding:clamp(1rem,3.5vw,1.6rem); min-width:0 }
+.example-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:1.25rem }
+.example-grid article { min-width:0 }
+.outputs { margin:1rem 0; padding:0 0 0 1.25rem }
+.hint { margin:1rem 0; border-left:3px solid var(--teal); border-radius:.22rem; padding:.75rem .9rem; background:var(--soft) }
+.hint p { margin:0 }
+.preview { margin:1rem 0 0; padding:0; overflow:hidden; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel) }
+.preview img { width:100%; height:auto; display:block }
+.preview figcaption { padding:.7rem 1rem; color:var(--muted); font-size:.92rem }
+footer { border-top:1px solid var(--line); color:var(--muted); font-size:.88rem; margin-top:2.5rem; padding-block:1.2rem 1.5rem }
+footer p { margin:0 }
+@media (max-width:43rem) {
+ .hero-grid,.two,.example-grid { grid-template-columns:minmax(0,1fr) }
+ .hero { padding-top:2.5rem; padding-bottom:0 }
+ .bar { align-items:flex-start }
+ section { margin-block:1.9rem }
+}
+@media (max-width:24rem) {
+ .wrap { width:calc(100% - 1.2rem) }
+ nav { gap:.15rem .6rem }
+ .hero .button { width:100% }
+}
+@media (prefers-reduced-motion:reduce) { * { scroll-behavior:auto!important } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header>
+  <div class="wrap bar">
+    <span class="brand">RUAT <small>v0.8.0</small></span>
+    <nav aria-label="演示导航">
+      <a href="#offline">离线工作区</a>
+      <a href="#rlc">RLC 复算</a>
+      <a href="https://github.com/yuchenmax88-wq/rust-matlab/tree/9f23ee2b8f3d623609634414afc0e81d63ea0218">源代码</a>
+    </nav>
+  </div>
+</header>
+<main id="main" class="wrap">
+  <section class="hero" aria-labelledby="title">
+    <div class="hero-grid">
+      <div>
+        <p class="tag">公开版本演示</p>
+        <h1 id="title">科学计算与<br>工程仿真工作台</h1>
+        <p class="lead">用 Rust 在本地计算。先体验可离线打开的工作区，再用同一版本的命令行复算一个串联 RLC 电路，查看波形和原始支路量。</p>
+        <div class="buttons">
+          <a class="button" href="RUAT.html" download="RUAT.html">下载离线工作区</a>
+          <a href="https://github.com/yuchenmax88-wq/rust-matlab/blob/9f23ee2b8f3d623609634414afc0e81d63ea0218/docs/V08-ACCEPTANCE.md">查看 v0.8.0 验收说明</a>
+        </div>
+      </div>
+      <aside class="flow" aria-label="拓扑电路 CLI 的复算流程">
+        <h2>一次复算，三步核对</h2>
+        <ol>
+          <li><span class="step" aria-hidden="true">01</span><div><strong>声明电路</strong><p>写明节点、端子、单位与初值。</p></div></li>
+          <li><span class="step" aria-hidden="true">02</span><div><strong>执行求解</strong><p>通过 <code>ruat physics</code> 运行支持的拓扑。</p></div></li>
+          <li><span class="step" aria-hidden="true">03</span><div><strong>检查输出</strong><p>把波形与有向支路量分开核对。</p></div></li>
+        </ol>
+      </aside>
+    </div>
+  </section>
+
+  <section id="offline" aria-labelledby="offline-title">
+    <h2 id="offline-title">离线工作区</h2>
+    <p class="meta">这是浏览器工作区，不是 Windows 原生画布。生成后的单文件可以直接在本机浏览器打开，不需要启动本地服务。</p>
+    <div class="two">
+      <article class="card">
+        <h3>打开单文件</h3>
+        <p>如果你已拿到本版 <code>RUAT.html</code>，保存到本地后用浏览器打开即可。暂时没有该文件时，可从对应版本源码生成。</p>
+      </article>
+      <article class="card">
+        <h3>从 v0.8.0 源码生成</h3>
+        <p>在仓库根目录执行；首次安装编译目标可能需要联网。</p>
+        <pre aria-label="离线工作区构建命令" tabindex="0"><code>rustup target add wasm32-unknown-unknown
+cargo run --locked --offline --example offline</code></pre>
+        <p>完成后打开 <code>target/RUAT.html</code>。</p>
+      </article>
+    </div>
+    <figure class="preview"><img src="assets/workbench.jpg" width="1348" height="949" alt="RUAT v0.8.0 RC 时域仿真实拍，含编辑器、工作区、波形及三个检查结果"><figcaption>RC 时域仿真实拍：501 个样点，3 项工程检查通过。</figcaption></figure>
+    <figure class="preview"><img src="assets/rc-frequency.jpg" width="1346" height="805" loading="lazy" alt="RUAT v0.8.0 RC 幅频响应实拍，含脚本和 101 个频率样点"><figcaption>RC 幅频响应实拍：脚本计算并绘制 101 个频率样点。</figcaption></figure>
+  </section>
+
+  <section id="rlc" aria-labelledby="rlc-title">
+    <h2 id="rlc-title">复算串联 RLC：5 V 直流阶跃</h2>
+    <p class="meta">4 Ω 电阻、10 mH 电感、100 μF 电容串联。电感电流和电容电压的初值均为零。该算例走文本 CLI，不通过画布接线。</p>
+    <div class="example">
+      <div class="example-grid">
+        <article>
+          <h3>1. 保存输入为 <code>rlc.physics</code></h3>
+          <pre aria-label="公开 RLC 电路输入，可选中复制" tabindex="0"><code>ruat-physics 1
+time 0.00001 s 0.030000000000000002 s
+ground G
+node Supply
+node N1
+node N2
+voltage Drive Supply G 5 V
+resistor R Supply N1 4 ohm
+inductor L N1 N2 10 mH 0 A
+capacitor C N2 G 100 uF 0 V</code></pre>
+        </article>
+        <article>
+          <h3>2. 在仓库根目录构建并运行</h3>
+          <pre aria-label="RLC 构建与运行命令，可选中复制" tabindex="0"><code>cargo build --locked --offline --release --bin ruat
+
+code=0
+./target/release/ruat physics rlc.physics rlc-output || code=$?
+test "$code" -eq 3</code></pre>
+          <p class="meta">需安装 Rust stable 和本机链接工具。<code>rlc-output</code> 必须是尚不存在的新目录。</p>
+        </article>
+      </div>
+      <div class="hint">
+        <p><strong><code>unchecked</code>（退出码 3）表示计算完成，但输入未带独立参考。</strong> 它不是验收通过的标记。独立对照项见<a href="https://github.com/yuchenmax88-wq/rust-matlab/blob/9f23ee2b8f3d623609634414afc0e81d63ea0218/docs/V08-ACCEPTANCE.md#公开复算">公开算例与验收记录</a>。</p>
+      </div>
+      <ul class="outputs">
+        <li><code>result.json</code>：运行结果摘要。</li>
+        <li><code>waveforms.csv</code>：查看电容电压 <code>Vc_V</code> 和电感电流 <code>IL_A</code>。</li>
+        <li><code>audit.csv</code>：检查各时刻的原节点量和有向支路量。</li>
+      </ul>
+      <!-- Insert a second RLC figure only if an actual assets/rlc.png rendering is delivered and independently identified. -->
+    </div>
+  </section>
+
+  <section aria-labelledby="scope-title">
+    <h2 id="scope-title">这个演示的边界</h2>
+    <p class="meta">此页只覆盖公开的 v0.8.0。本版不提供 MATLAB / Simulink 文件交换，不是通用电路求解器，也不把旧版 Windows 便携验收当作本版的交付证明。</p>
+  </section>
+</main>
+<footer>
+  <div class="wrap"><p>RUAT · v0.8.0 · <a href="https://github.com/yuchenmax88-wq/rust-matlab/commit/9f23ee2b8f3d623609634414afc0e81d63ea0218">本页对应的源码提交</a> · <a href="https://github.com/yuchenmax88-wq/rust-matlab/blob/9f23ee2b8f3d623609634414afc0e81d63ea0218/LICENSE">MIT 许可证</a></p></div>
+</footer>
+</body>
+</html>
