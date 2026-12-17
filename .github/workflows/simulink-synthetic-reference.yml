@@ -1,0 +1,327 @@
+# Public reference data only. This does not build or release RUAT.
+name: RUAT synthetic Simulink reference
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ruat-simulink-reference
+  cancel-in-progress: false
+jobs:
+  make-reference:
+    if: github.repository == 'yuchenmax88-wq/rust-matlab' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Preflight and stage only the owned generator
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ruat-public-reference"
+          mkdir "$root" "$root/canonical" "$root/executable" "$root/artifacts"
+          avail="$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')"
+          printf 'Free workspace: %s KiB\n' "$avail"
+          test "$avail" -ge 8388608
+          cat > "$root/canonical/ruat_make_three_block_slx.m" <<'RUAT_CANONICAL_M'
+          function ruat_make_three_block_slx(outDir, expectedVersion)
+          % Original RUAT fixture generator. Run only in an approved clean MATLAB/Simulink process.
+          % expectedVersion is the exact MATLAB version string approved by the runner.
+          % Generate and reopen only our own fresh model; never pass a downloaded model.
+          arguments
+              outDir (1,1) string
+              expectedVersion (1,1) string
+          end
+          assert(strlength(expectedVersion) > 0 && string(version) == expectedVersion, ...
+              'Unexpected MATLAB release/build.');
+          assert(isfolder(outDir), 'Expected a fresh approved output directory.');
+          d = dir(outDir);
+          assert(isempty(setdiff({d.name}, {'.', '..'})), 'Output directory is not empty.');
+          s = ver('Simulink');
+          assert(isscalar(s), 'Simulink version was not identified.');
+          
+          mdl = 'ruat_gate_const_gain_out_v1';
+          slx = fullfile(outDir, [mdl '.slx']);
+          csv = fullfile(outDir, 'observed-matlab.csv');
+          meta = fullfile(outDir, 'producer-matlab.json');
+          assert(~bdIsLoaded(mdl) && isempty(which(mdl)), 'Unexpected name collision.');
+          h = new_system(mdl, 'Model');
+          cleanup = onCleanup(@() close_owned(mdl)); %#ok<NASGU>
+          modelParams = {
+              'SimulationMode', 'normal';
+              'SolverType', 'Fixed-step';
+              'Solver', 'FixedStepDiscrete';
+              'FixedStep', '1';
+              'StartTime', '0';
+              'StopTime', '3';
+              'LoadExternalInput', 'off';
+              'LoadInitialState', 'off';
+              'SaveTime', 'on';
+              'TimeSaveName', 'ruat_time';
+              'SaveOutput', 'on';
+              'OutputSaveName', 'ruat_out1';
+              'SaveFormat', 'Array';
+              'ReturnWorkspaceOutputs', 'on';
+              'Decimation', '1';
+              'LimitDataPoints', 'off';
+              'SignalLogging', 'off';
+              'SaveState', 'off';
+              'SaveFinalState', 'off';
+              'LoggingToFile', 'off';
+          };
+          pairs = reshape(modelParams.', 1, []);
+          set_param(h, pairs{:});
+          add_block('built-in/Constant', [mdl '/C'], ...
+              'Value', '2', 'OutDataTypeStr', 'double', 'SampleTime', '1', ...
+              'Position', [30 36 60 64]);
+          add_block('built-in/Gain', [mdl '/G'], ...
+              'Gain', '-3', 'OutDataTypeStr', 'double', 'SampleTime', '1', ...
+              'Multiplication', 'Element-wise(K.*u)', 'Position', [110 36 140 64]);
+          add_block('built-in/Outport', [mdl '/Out1'], ...
+              'Port', '1', 'PortDimensions', '1', 'SignalType', 'real', 'VarSizeSig', 'No', ...
+              'OutDataTypeStr', 'double', 'SampleTime', '1', 'Position', [190 40 220 60]);
+          add_line(mdl, 'C/1', 'G/1');
+          add_line(mdl, 'G/1', 'Out1/1');
+          check_design(mdl, modelParams);
+          assert(~isfile(slx), 'Existing model is outside this run scope.');
+          save_system(h, char(slx), 'AllowPrompt', false, 'OverwriteIfChangedOnDisk', false);
+          assert(isfile(slx), 'Simulink did not save the requested carrier.');
+          close_system(h, 0);
+          
+          % Reopen only the known self-generated file to tie measured values to the artifact.
+          h = load_system(char(slx));
+          assert(strcmp(get_param(h, 'Name'), mdl), 'Saved model name mismatch.');
+          check_design(mdl, modelParams);
+          o = sim(mdl);
+          assert(isa(o, 'Simulink.SimulationOutput'), 'Expected single simulation output.');
+          t = o.get('ruat_time');
+          y = o.get('ruat_out1');
+          check_array(t);
+          check_array(y);
+          assert(strcmp(get_param(h, 'Dirty'), 'off'), 'Simulation changed the saved model.');
+          % These are observed values, not the independent analytic reference.
+          csvText = sprintf('time_s,out1\n');
+          csvText = [csvText sprintf('%.17g,%.17g\n', [t, y].')]; %#ok<AGROW>
+          write_bytes(csv, csvText);
+          receipt = struct;
+          receipt.schema = 'ruat-original-slx-producer/1';
+          receipt.matlab_version = version;
+          receipt.matlab_release = version('-release');
+          receipt.simulink_version = s.Version;
+          receipt.simulink_release = s.Release;
+          receipt.platform = computer;
+          receipt.model = mdl;
+          receipt.output_port = 'Out1';
+          receipt.output_port_number = 1;
+          receipt.time_variable = 'ruat_time';
+          receipt.output_variable = 'ruat_out1';
+          receipt.log_format = 'Array';
+          receipt.waveform_rows = numel(t);
+          receipt.root_block_count = 3;
+          receipt.root_line_count = 2;
+          receipt.configuration = cell2struct(modelParams(:, 2), modelParams(:, 1), 1);
+          receipt.device_authentication = 'requires external runner receipt';
+          write_bytes(meta, [jsonencode(receipt) sprintf('\n')]);
+          end
+          
+          function check_design(mdl, parameters)
+          for k = 1:size(parameters, 1)
+              key = parameters{k, 1};
+              assert(strcmp(get_param(mdl, key), parameters{k, 2}), 'Config mismatch: %s', key);
+          end
+          assert(isempty(get_param(mdl, 'DataDictionary')), 'Unexpected dictionary.');
+          callbacks = {'PreLoadFcn','PostLoadFcn','InitFcn','StartFcn','PauseFcn', ...
+              'ContinueFcn','StopFcn','PreSaveFcn','PostSaveFcn','CloseFcn'};
+          modelProperties = get_param(mdl, 'ObjectParameters');
+          for k = 1:numel(callbacks)
+              cb = callbacks{k};
+              if isfield(modelProperties, cb)
+                  assert(isempty(get_param(mdl, cb)), 'Unexpected model callback: %s', cb);
+              end
+          end
+          paths = {[mdl '/C']; [mdl '/G']; [mdl '/Out1']};
+          blocks = find_system(mdl, 'SearchDepth', 1, 'Type', 'Block');
+          assert(isequal(sort(blocks(:)), sort(paths)), 'Unexpected root block set.');
+          types = {'Constant','Gain','Outport'};
+          for k = 1:3
+              assert(strcmp(get_param(paths{k}, 'BlockType'), types{k}), 'Unexpected block type.');
+              assert(strcmp(get_param(paths{k}, 'LinkStatus'), 'none'), 'Unexpected block link.');
+              assert(strcmp(get_param(paths{k}, 'Mask'), 'off'), 'Unexpected block mask.');
+              assert(strcmp(get_param(paths{k}, 'OutDataTypeStr'), 'double'), 'Data type mismatch.');
+              assert(strcmp(get_param(paths{k}, 'SampleTime'), '1'), 'Sample time mismatch.');
+          end
+          assert(strcmp(get_param(paths{1}, 'Value'), '2'), 'Constant mismatch.');
+          assert(strcmp(get_param(paths{2}, 'Gain'), '-3'), 'Gain mismatch.');
+          assert(strcmp(get_param(paths{2}, 'Multiplication'), 'Element-wise(K.*u)'), ...
+              'Gain multiplication mismatch.');
+          assert(strcmp(get_param(paths{3}, 'Port'), '1'), 'Port number mismatch.');
+          assert(strcmp(get_param(paths{3}, 'PortDimensions'), '1'), 'Port dimension mismatch.');
+          assert(strcmp(get_param(paths{3}, 'SignalType'), 'real'), 'Signal complexity mismatch.');
+          assert(strcmp(get_param(paths{3}, 'VarSizeSig'), 'No'), 'Port must be fixed-size.');
+          ln = find_system(mdl, 'FindAll', 'on', 'SearchDepth', 1, 'Type', 'line');
+          assert(numel(ln) == 2, 'Unexpected root line set.');
+          handles = cellfun(@(p) get_param(p, 'Handle'), paths);
+          expectedPairs = [handles(1), handles(2); handles(2), handles(3)];
+          actualPairs = zeros(2, 2);
+          for k = 1:2
+              src = get_param(ln(k), 'SrcBlockHandle');
+              dst = get_param(ln(k), 'DstBlockHandle');
+              assert(isscalar(src) && isscalar(dst), 'Unexpected branch.');
+              actualPairs(k, :) = [src, dst];
+          end
+          assert(isequal(sortrows(actualPairs), sortrows(expectedPairs)), 'Connectivity mismatch.');
+          end
+          
+          function check_array(a)
+          assert(isa(a, 'double') && isreal(a) && isequal(size(a), [4, 1]) && ...
+              all(isfinite(a)), 'Expected exactly four real scalar double samples.');
+          end
+          
+          function write_bytes(name, chars)
+          assert(~isfile(name), 'Existing output is outside this run scope.');
+          fid = fopen(name, 'wb');
+          assert(fid >= 0, 'Cannot open fresh observed-output file.');
+          cleanup = onCleanup(@() fclose(fid)); %#ok<NASGU>
+          bytes = unicode2native(chars, 'UTF-8');
+          assert(fwrite(fid, bytes, 'uint8') == numel(bytes), 'Short output write.');
+          end
+          
+          function close_owned(mdl)
+          if bdIsLoaded(mdl)
+              close_system(mdl, 0);
+          end
+          end
+          
+          RUAT_CANONICAL_M
+          printf '%s  %s\n' 35d61617e205286920b991433cf325e18b034fddd4d630f02146c4edd5eefdf4 "$root/canonical/ruat_make_three_block_slx.m" | sha256sum -c -
+          cat > "$root/executable/ruat_reference_entry.m" <<'RUAT_ENTRY_M'
+          function ruat_reference_entry(root)
+          releaseVersion = version;
+          assert(strcmp(version('-release'),'2024b') && ...
+              ~isempty(regexp(releaseVersion,'^24[.]2[.]0[.][0-9]+ [(]R2024b[)]$','once')), ...
+              'Unexpected MATLAB release/update.');
+          setenv('RUAT_REFERENCE_TRACE', fullfile(root,'stages.txt'));
+          ruat_reference_mark('matlab_batch_started');
+          fprintf('MATLAB %s on %s\n',releaseVersion,computer);
+          ruat_reference_mark('simulink_checkout_start');
+          assert(license('checkout','Simulink') == 1,'Existing Simulink batch license checkout failed.');
+          ruat_reference_mark('simulink_checkout_ok');
+          ruat_make_three_block_slx(fullfile(root,'artifacts'),releaseVersion);
+          ruat_reference_mark('fixture_and_waveform_written');
+          end
+          RUAT_ENTRY_M
+          cat > "$root/executable/ruat_reference_mark.m" <<'RUAT_MARK_M'
+          function ruat_reference_mark(stage)
+          path = getenv('RUAT_REFERENCE_TRACE');
+          assert(~isempty(path), 'Stage trace destination unavailable.');
+          id = fopen(path,'a');
+          assert(id >= 0,'Could not open stage trace.');
+          persistent start;
+          if isempty(start), start = tic; end
+          elapsed = toc(start);
+          row = sprintf('%.3f %s\n',elapsed,stage);
+          n = fprintf(id,'%s',row);
+          status = fclose(id);
+          assert(status == 0 && n == numel(row),'Could not flush stage trace.');
+          fprintf('RUAT stage: %s',row);
+          end
+          RUAT_MARK_M
+          python3 -I -B -S - "$root" <<'RUAT_HOOKS_PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          canonical = (root / "canonical/ruat_make_three_block_slx.m").read_bytes()
+          derived = canonical
+          anchors = [
+              (b"s = ver('Simulink');", b"simulink_version_start"),
+              (b"h = new_system(mdl, 'Model');", b"create_model_start"),
+              (b"pairs = reshape(modelParams.', 1, []);", b"configure_model_start"),
+              (b"add_block('built-in/Constant'", b"add_constant_start"),
+              (b"add_block('built-in/Gain'", b"add_gain_start"),
+              (b"add_block('built-in/Outport'", b"add_outport_start"),
+              (b"add_line(mdl, 'C/1', 'G/1');", b"connect_blocks_start"),
+              (b"save_system(h,", b"save_model_start"),
+              (b"h = load_system(char(slx));", b"reopen_model_start"),
+              (b"o = sim(mdl);", b"simulate_model_start"),
+              (b"t = o.get('ruat_time');", b"simulate_model_returned"),
+              (b"write_bytes(csv, csvText);", b"write_waveform_start"),
+          ]
+          injected = []
+          for anchor, label in anchors:
+              assert derived.count(anchor) == 1, label
+              marker = b"ruat_reference_mark('" + label + b"'); % diagnostic only\n"
+              derived = derived.replace(anchor, marker + anchor, 1)
+              injected.append(marker)
+          reverted = derived
+          for marker in injected:
+              assert reverted.count(marker) == 1
+              reverted = reverted.replace(marker, b"", 1)
+          assert reverted == canonical
+          with (root / "executable/ruat_make_three_block_slx.m").open("xb") as f:
+              f.write(derived)
+          RUAT_HOOKS_PY
+      - name: Set up MATLAB and Simulink
+        timeout-minutes: 18
+        uses: matlab-actions/setup-matlab@31e8a613854930ab264642ff7484d4461689f95c
+        with:
+          release: R2024bU0
+          products: Simulink
+          cache: false
+      - name: Generate reference using licensed Simulink
+        timeout-minutes: 8
+        uses: matlab-actions/run-command@6ae2bf9f18a9a17cac2dea4f3b7c57b15ab36fde
+        with:
+          command: root=fullfile(getenv('RUNNER_TEMP'),'ruat-public-reference'); addpath(fullfile(root,'executable')); ruat_reference_entry(root);
+          generate-summary: false
+      - name: Verify only the owned reference and waveform
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ruat-public-reference"
+          python3 -I -B -S - "$root" <<'RUAT_VERIFY_PY'
+          import csv, hashlib, json, pathlib, re, sys
+          root = pathlib.Path(sys.argv[1])
+          d = root / "artifacts"
+          names = ["observed-matlab.csv", "producer-matlab.json", "ruat_gate_const_gain_out_v1.slx"]
+          assert sorted(p.name for p in d.iterdir()) == sorted(names)
+          for name in names:
+              p = d / name
+              assert not p.is_symlink() and p.is_file() and 0 < p.stat().st_size <= 1024 * 1024
+          rows = list(csv.reader((d / "observed-matlab.csv").read_text(encoding="utf-8").splitlines()))
+          assert rows[0] == ["time_s", "out1"] and len(rows) == 5
+          assert [(float(x), float(y)) for x, y in rows[1:]] == [(0,-6), (1,-6), (2,-6), (3,-6)]
+          r = json.loads((d / "producer-matlab.json").read_text(encoding="utf-8"))
+          assert r["matlab_release"] == "2024b" and r["platform"] == "GLNXA64"
+          assert re.fullmatch(r"24[.]2[.]0[.][0-9]+ [(]R2024b[)]", r["matlab_version"])
+          assert r["root_block_count"] == 3 and r["root_line_count"] == 2 and r["waveform_rows"] == 4
+          assert r["output_port"] == "Out1" and r["configuration"]["FixedStep"] == "1"
+          trace = (root / "stages.txt").read_bytes()
+          assert 0 < len(trace) < 4096
+          rows = [line.split() for line in trace.splitlines()]
+          assert all(len(row) == 2 and re.fullmatch(rb"[0-9]+[.][0-9]{3}",row[0]) for row in rows)
+          stamps = [float(row[0]) for row in rows]
+          assert stamps[0] >= 0 and all(b >= a for a,b in zip(stamps,stamps[1:]))
+          assert [row[1].decode("ascii") for row in rows] == [
+              "matlab_batch_started","simulink_checkout_start","simulink_checkout_ok",
+              "simulink_version_start","create_model_start","configure_model_start",
+              "add_constant_start","add_gain_start","add_outport_start","connect_blocks_start",
+              "save_model_start","reopen_model_start","simulate_model_start",
+              "simulate_model_returned","write_waveform_start","fixture_and_waveform_written"]
+          assert (d / names[2]).read_bytes().startswith(b"PK\x03\x04")
+          with (d / "stages.txt").open("xb") as f:
+              f.write(trace)
+          with (d / "SHA256SUMS").open("x", encoding="ascii", newline="\n") as f:
+              for name in names + ["stages.txt"]:
+                  f.write(hashlib.sha256((d / name).read_bytes()).hexdigest() + "  " + name + "\n")
+          print("PASS: owned three-block SLX produced and reference waveform checked; no RUAT execution.")
+          RUAT_VERIFY_PY
+      - name: Upload only the verified synthetic artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ruat-synthetic-simulink-reference
+          retention-days: 1
+          if-no-files-found: error
+          path: |
+            ${{ runner.temp }}/ruat-public-reference/artifacts/ruat_gate_const_gain_out_v1.slx
+            ${{ runner.temp }}/ruat-public-reference/artifacts/observed-matlab.csv
+            ${{ runner.temp }}/ruat-public-reference/artifacts/producer-matlab.json
+            ${{ runner.temp }}/ruat-public-reference/artifacts/stages.txt
+            ${{ runner.temp }}/ruat-public-reference/artifacts/SHA256SUMS
