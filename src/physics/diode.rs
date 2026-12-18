@@ -76,10 +76,41 @@ impl Device {
     }
 
     fn envelope(&self) -> [f64; 2] {
-        [LO * self.scale, HI * self.scale]
+        self.law().envelope()
     }
 
     fn current(&self, tag: &str, v: f64) -> Result<f64> {
+        self.law().current(tag, v)
+    }
+
+    pub(super) fn terminals(&self) -> [&str; 2] {
+        [&self.ends[0], &self.ends[1]]
+    }
+
+    pub(super) fn budget(&self) -> usize {
+        self.iterations
+    }
+
+    pub(super) fn law(&self) -> ShockleyLaw {
+        ShockleyLaw {
+            saturation: self.saturation,
+            scale: self.scale,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ShockleyLaw {
+    pub(super) saturation: f64,
+    pub(super) scale: f64,
+}
+
+impl ShockleyLaw {
+    pub(super) fn envelope(self) -> [f64; 2] {
+        [LO * self.scale, HI * self.scale]
+    }
+
+    pub(super) fn current(self, tag: &str, v: f64) -> Result<f64> {
         let [lo, hi] = self.envelope();
         if !(lo..=hi).contains(&v) {
             return Err(format!(
@@ -91,6 +122,16 @@ impl Device {
             (v / self.scale).exp_m1(),
             "Shockley diode current",
         )
+    }
+
+    pub(super) fn current_slope(self, tag: &str, v: f64) -> Result<(f64, f64)> {
+        let current = self.current(tag, v)?;
+        let slope = mul(
+            self.saturation / self.scale,
+            (v / self.scale).exp(),
+            "Shockley diode slope",
+        )?;
+        Ok((current, slope))
     }
 }
 

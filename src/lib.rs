@@ -4,6 +4,7 @@ mod catalog;
 pub mod control;
 pub mod data;
 pub mod diagnostic;
+pub mod exchange;
 pub mod graph;
 pub mod graph_document;
 pub mod limits;

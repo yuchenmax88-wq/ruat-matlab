@@ -45,7 +45,24 @@ pub(super) struct Control {
     gain: f64,
 }
 
+pub(super) struct VccsTerminals<'a> {
+    pub(super) output: [&'a str; 2],
+    pub(super) sense: [&'a str; 2],
+    pub(super) gain: f64,
+}
+
 impl Control {
+    pub(super) fn vccs_terminals(&self) -> Option<VccsTerminals<'_>> {
+        let Law::Vccs(sense) = &self.law else {
+            return None;
+        };
+        Some(VccsTerminals {
+            output: self.out.each_ref().map(String::as_str),
+            sense: sense.each_ref().map(String::as_str),
+            gain: self.gain,
+        })
+    }
+
     pub(super) fn parse(
         operation: &str,
         key: &str,

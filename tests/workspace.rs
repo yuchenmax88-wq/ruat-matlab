@@ -194,3 +194,130 @@ fn bind_cli_preserves_baseline() {
             .contains("workspace/Rfit")
     );
 }
+
+#[test]
+fn bare_end_resolves_after_arity_and_uses_native_column_major_indexing() {
+    let w = ws(
+        "A=[11 12 13;21 22 23]; linear=A(end); row=A(end,:); col=A(:,end); last=A(end,end); ordinary=A(:);",
+    );
+    for (key, dims, values) in [
+        ("linear", (1, 1), &[23.][..]),
+        ("row", (1, 3), &[21., 22., 23.]),
+        ("col", (2, 1), &[13., 23.]),
+        ("last", (1, 1), &[23.]),
+        ("ordinary", (6, 1), &[11., 21., 12., 22., 13., 23.]),
+    ] {
+        let m = w.get(key).unwrap();
+        assert_eq!(m.dims(), dims);
+        assert_eq!(m.values(), values);
+    }
+}
+
+#[test]
+fn bare_end_selects_both_complex_planes_and_bound_end_stays_an_ordinary_name() {
+    let w = ws(
+        "Z=complex([11 12 13;21 22 23],[39 38 37;36 35 34]); r=Z(end,:); c=Z(:,end); l=Z(end); end=1; endPrefix=2; x=Z(:,end+endPrefix); y=end+7; n=Z(end);",
+    );
+    for (key, dims, re, im) in [
+        ("r", (1, 3), &[21., 22., 23.][..], &[36., 35., 34.][..]),
+        ("c", (2, 1), &[13., 23.], &[37., 34.]),
+        ("l", (1, 1), &[23.], &[34.]),
+        ("x", (2, 1), &[13., 23.], &[37., 34.]),
+        ("n", (1, 1), &[11.], &[39.]),
+    ] {
+        let x = w.numeric(key).unwrap();
+        assert_eq!(x.dims(), dims);
+        assert_eq!(x.real().values(), re);
+        assert_eq!(x.imaginary().unwrap().values(), im);
+    }
+    assert_eq!(w.get("y").unwrap().values(), &[8.]);
+}
+
+#[test]
+fn contextual_end_refusals_report_original_ascii_span_and_roll_back() {
+    let mut w = ws("A=[11 12 13;21 22 23]; B=[1 2]; guard=3;");
+    let before = w.json();
+    let log = w.history().to_vec();
+    for (expression, code, detail) in [
+        (
+            "end",
+            "P_END_CONTEXT",
+            "unbound end is only supported as a whole array selector",
+        ),
+        (
+            "sin(end)",
+            "P_END_CONTEXT",
+            "unbound end is only supported as a whole array selector",
+        ),
+        (
+            "A(end+1)",
+            "P_END_SELECTOR",
+            "unbound end must be a bare, non-nested array selector",
+        ),
+        (
+            "A(end-1)",
+            "P_END_SELECTOR",
+            "unbound end must be a bare, non-nested array selector",
+        ),
+        (
+            "A(1+end)",
+            "P_END_SELECTOR",
+            "unbound end must be a bare, non-nested array selector",
+        ),
+        (
+            "A((end))",
+            "P_END_SELECTOR",
+            "unbound end must be a bare, non-nested array selector",
+        ),
+        (
+            "A(B(end))",
+            "P_END_SELECTOR",
+            "unbound end must be a bare, non-nested array selector",
+        ),
+        (
+            "A(sin(end))",
+            "P_END_SELECTOR",
+            "unbound end must be a bare, non-nested array selector",
+        ),
+        (
+            "A(1:end)",
+            "P_END_SELECTOR",
+            "unbound end must be a bare, non-nested array selector",
+        ),
+        (
+            "A(1,1,end)",
+            "P_END_ARITY",
+            "bare end requires one or two array selectors",
+        ),
+    ] {
+        let line = format!(" \t skipped=8; \t fresh={expression};");
+        let start = line.find("end").unwrap() + 1;
+        let stop = start + 3;
+        let script = format!("guard=9;\n{line}");
+        assert_eq!(
+            w.eval(&script).unwrap_err(),
+            format!("line 2: {code} columns {start}..{stop}: {detail}"),
+        );
+        assert_eq!(w.json(), before);
+        assert_eq!(w.history(), log.as_slice());
+        assert!(!w.variables().contains_key("fresh"));
+        assert!(!w.variables().contains_key("skipped"));
+    }
+}
+
+#[test]
+fn original_index_and_unrelated_name_diagnostics_remain_unchanged() {
+    let mut w = ws("A=[11 12 13;21 22 23];");
+    for (expression, message) in [
+        ("A(0)", "expected integer in 1..100000"),
+        ("A(7)", "index out of range (1-based)"),
+        ("A(endPrefix)", "unknown variable endPrefix"),
+        ("end(1)", "unsupported function or shape: end"),
+        (r#"A("end")"#, "expected expression"),
+    ] {
+        assert_eq!(
+            w.eval(expression).unwrap_err(),
+            format!("line 1: {message}"),
+        );
+    }
+}

@@ -2,7 +2,11 @@
 
 成品是普通 ZIP，不安装组件、不包含 .NET Runtime 或用户设置，也不是安装器或签名包。已兼容环境需 Windows x64 与 .NET Framework 4.8+。压缩包严格包含五件：`RUAT.Workbench.exe`、`ruat.exe`、`LICENSE.txt`、`README.txt`、`SHA256SUMS.txt`。先完整解压到新目录，从那里打开 Workbench，保留同目录 CLI。清单验的是已知字节，不是数字签名。
 
-## 从源码重做
+## v0.9.0 发布构建
+
+使用[固定工具链的发布构建流程](V09-WINDOWS-REPRODUCIBLE-BUILD.md)和 `-ReleaseCompilerPackage`。下文的系统自带 C# 编译器只用于开发预览，生成的程序不能作为可复现发布物。
+
+## 从源码重做（开发预览）
 
 在发布源码根目录用 PowerShell 7.2+、已安装的 Rust 工具链与 Windows x64 .NET Framework 内置 C# 编译器执行。以下目录均应为新目录，使用已存在的本机临时父目录；脚本不联网安装依赖。正式 QA 可以把完整来源复制到另一新目录进行（逐件核公开清单），以免 `examples/quality` 的默认 `target` 写入归档源码。
 

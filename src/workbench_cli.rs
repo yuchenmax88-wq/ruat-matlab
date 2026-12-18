@@ -31,7 +31,8 @@ use std::{
     io::{Read, Write},
     path::Path,
 };
-use storage::{read, save_new};
+use storage::read;
+pub(crate) use storage::save_new;
 
 const HELP: &str = "ruat workbench inspect FILE [CATALOG]\nruat workbench source FILE [CATALOG]\nruat workbench snapshot FILE [CATALOG]\nruat workbench run FILE [NEW_DIR]\nruat workbench run-legacy MODEL CATALOG [NEW_DIR]\nruat workbench pack MODEL NEW_PROJECT [--catalog PATH] [--workspace PATH] [--reference PATH --evidence PATH] [--view PATH] [--canvas PATH]\nruat workbench save-as FILE NEW_PROJECT\nruat workbench save-edit FILE NEW_PROJECT [--catalog PATH] [--detach-reference]  # edited UTF-8 model from stdin\nruat workbench session-canvas-check  # .ruaw envelope on stdin\nruat workbench session-canvas-source  # .ruaw envelope in; framed UTF-8 canvas out\nruat workbench session-canvas-save NEW.ruaw [--detach-reference]  # byte length, LF, envelope, then canvas on stdin; 0 LF for a new project\nruat workbench session-canvas-draft NEW.canvas  # raw UTF-8 draft on stdin, structure only\nruat workbench session-hierarchy-source  # checked v2 Canvas inside .ruaw on stdin\nruat workbench session-hierarchy-save NEW.ruaw [--detach-reference]  # byte length, LF, old envelope, then v2 Canvas on stdin; 0 LF for a new project\nruat workbench live-canvas  # one local worker; ruat-canvas/1 ID LENGTH then UTF-8 payload on stdin";
 

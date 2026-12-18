@@ -1,0 +1,13 @@
+[package]
+name = "ruat-fig-r2024b"
+version = "0.1.0"
+edition = "2024"
+publish = false
+[workspace]
+resolver = "3"
+[lints.rust]
+unsafe_code = "forbid"
+
+[[bin]]
+name = "ruat-fig-r2024b"
+path = "src/main.rs"

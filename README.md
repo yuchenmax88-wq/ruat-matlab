@@ -2,9 +2,17 @@
 
 **用 Rust 在本地完成计算、绘图和工程仿真。** RUAT 将数值脚本、带单位的模型、工程数据和结果保存在可复算的流程里。Windows 原生工作台、命令行和单文件离线工作区共用 Rust 计算内核。运行不需要账号、网络或 MATLAB。
 
-[演示与截图](docs/demo/README.md) · [快速上手](#快速上手) · [v0.8.0 验收与支持范围](docs/V08-ACCEPTANCE.md) · [当前进度](docs/PROGRESS.md) · [研发路线图](docs/ROADMAP.md) · [MIT 许可证](LICENSE)
+[演示与截图](docs/demo/README.md) · [快速上手](#快速上手) · [v0.9.0 文件交换与验收](docs/V09-ACCEPTANCE.md) · [当前进度](docs/PROGRESS.md) · [研发路线图](docs/ROADMAP.md) · [MIT 许可证](LICENSE)
 
-## v0.8.0 能做什么
+## v0.9.0 新增：有明确边界的文件交换
+
+- **MAT Level 4**：离线读写二维有限实数、复数 binary64 稠密矩阵。**MAT Level 5**：离线读写未压缩的二维有限实数 binary64 稠密矩阵。不支持压缩 MAT v7、HDF5/v7.3 或稀疏数组。
+- **MDL / SLX**：只导入已验证的标量链路到原生工程。独立 SLX 工具支持受限的 R2024b 三块直连模型，不支持任意 Simulink 项目。未知块可只读查看，不会被当作可运行模块。
+- **FIG / MLX / PRJ**：受限坐标提取、代码段预览或项目定义元数据检查，不执行源脚本、回调或关联项目。
+
+完整边界、Windows 便携包和合成复算见 [v0.9.0 验收](docs/V09-ACCEPTANCE.md)。格式适配器不依赖 MATLAB 运行时；独立 FIG、MLX、SLX 工具不在工作台 ZIP 内。
+
+## RUAT 能做什么
 
 | 场景 | 支持范围 |
 | --- | --- |
@@ -16,13 +24,13 @@
 | 原生画布与示波 | 拖动并连接信号块、多选复制、另存和重开工程；在示波页按同一次求解暂停、继续、单步并导出曲线。受支持的一级子系统可有多个独立状态实例。 |
 | 工作台与工程数据 | 多标签原生脚本、变量与矩阵查看、草稿恢复，以及工程另存、重开和 CLI 复算。已绑定参数可查看单位、来源、修订和审核信息。 |
 
-> **范围说明**　拓扑电路走独立的文本 CLI，不在画布上接物理元件；各分析只接受规定组合，见 [v0.8.0 验收](docs/V08-ACCEPTANCE.md)。绘图、原生画布和层级见 [v0.7.0 验收](docs/V07-ACCEPTANCE.md)。`.m` 是 RUAT 原生脚本子集；一级子系统限合格单块、单入单出，不支持嵌套、子系统内事件编辑或旧画布自动迁移。浏览器离线工作区没有原生画布。本版不含 MATLAB / Simulink 文件交换。
+> **范围说明**　拓扑电路走独立的文本 CLI，不在画布上接物理元件；各分析只接受规定组合，见 [v0.8.0 验收](docs/V08-ACCEPTANCE.md)。绘图、原生画布和层级见 [v0.7.0 验收](docs/V07-ACCEPTANCE.md)。`.m` 是 RUAT 原生脚本子集；一级子系统限合格单块、单入单出，不支持嵌套、子系统内事件编辑或旧画布自动迁移。浏览器离线工作区没有原生画布。文件交换的支持范围见上文，不等于 MATLAB / Simulink 运行兼容。
 
 ## 快速上手
 
 ### Windows 工作台
 
-如使用已验收的 **v0.7.0 Windows x64 便携 ZIP**，请解压全部文件后打开 `RUAT.Workbench.exe`，并把同包的 `ruat.exe` 留在同一目录。需要 **.NET Framework 4.8 或更新版本**。构建说明与该版本的工件核验见[便携包说明](docs/PORTABLE-WINDOWS.md)和 [v0.7.0 验收](docs/V07-ACCEPTANCE.md)。v0.8.0 的拓扑电路见下方 CLI，不以该旧包作为本版 Windows 便携验收。
+使用 **v0.9.0 Windows x64 便携 ZIP** 时，请解压全部文件后打开 `RUAT.Workbench.exe`，并保留同目录的 `ruat.exe`。需要 **.NET Framework 4.8 或更新版本**。见[便携包说明](docs/PORTABLE-WINDOWS.md)和[可复现构建方法](docs/V09-WINDOWS-REPRODUCIBLE-BUILD.md)。
 
 建议先从模型库打开 RC 示例，另存一份再修改参数，重开后复算。体验可视化建模时，可打开一个原生信号图，点「编辑画布」，连接模块后在「示波」里查看实际运行。想试科学绘图，可在工作台的科学绘图区导入[合成光纤宽表](tests/v06_legacy_native_wide.csv)，或导入自己的数据并明确选择时间列、读数列与单位。
 
@@ -63,4 +71,4 @@ v0.6.0 聚焦科学绘图、原始观测和光纤归档；v0.7.0 建立原生画
 
 ## English
 
-RUAT is a lightweight, offline scientific computing and engineering simulation workbench with a Rust numerical core. Version 0.8.0 adds bounded topology-driven electrical analysis to the native CLI, with signed physical audit alongside waveforms. It does not add a physical wiring canvas, general circuit simulation, or MATLAB / Simulink file compatibility. See the [v0.8.0 acceptance notes](docs/V08-ACCEPTANCE.md) and the separate [v0.7.0 native workbench and offline HTML record](docs/V07-ACCEPTANCE.md). Distributed under the [MIT License](LICENSE).
+RUAT is a lightweight, offline scientific computing and engineering simulation workbench with a Rust numerical core. Version 0.9.0 adds bounded MAT Level 4/5 exchange, selected MDL/SLX import, and passive FIG/MLX/PRJ operations. This is not full MATLAB/Simulink compatibility. See the [v0.9.0 scope and verification](docs/V09-ACCEPTANCE.md). Distributed under the [MIT License](LICENSE).

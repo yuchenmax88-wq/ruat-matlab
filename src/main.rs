@@ -1,7 +1,11 @@
 mod analysis;
 mod console;
 mod mapped_cli;
+mod mat4_cli;
+mod mat5_cli;
+mod model_exchange_cli;
 mod physics_cli;
+mod prj_cli;
 mod workbench_cli;
 use ruat::{
     Catalog, DATABASE_LIMIT, Database, Matrix, Model, PROJECT_LIMIT, Project, Result, Run,
@@ -262,7 +266,7 @@ fn execute() -> Result<u8> {
     }
     if args.is_empty() || args[0] == "--help" {
         println!(
-            "RUAT {}\nruat data CSV START END BINS\nruat data-mapped FILE DELIMITER HEADER TIME_COL VALUE_COL UNIT AXIS ZONE START END BINS\nruat scatter FILE DELIMITER HEADER X_COL Y_COL X_UNIT Y_UNIT\nruat histogram FILE DELIMITER HEADER COLUMN UNIT LOW HIGH BINS\nruat categories FILE DELIMITER HEADER COLUMN\nruat fiber|fiber-html CSV TIME[,TIME...] [MAX_GAP_S [MIN MAX]]\nruat legacy-fiber|legacy-fiber-html CSV FIRST_ROW LAST_ROW OFFSET UNIT [TIMES|-] [MAX_GAP_S [MIN MAX]]\nruat workbench help\nruat graph FILE [NEW_OUTPUT_DIR]\nruat physics FILE [NEW_OUTPUT_DIR]\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
+            "RUAT {}\nruat data CSV START END BINS\nruat data-mapped FILE DELIMITER HEADER TIME_COL VALUE_COL UNIT AXIS ZONE START END BINS\nruat scatter FILE DELIMITER HEADER X_COL Y_COL X_UNIT Y_UNIT\nruat histogram FILE DELIMITER HEADER COLUMN UNIT LOW HIGH BINS\nruat categories FILE DELIMITER HEADER COLUMN\nruat fiber|fiber-html CSV TIME[,TIME...] [MAX_GAP_S [MIN MAX]]\nruat legacy-fiber|legacy-fiber-html CSV FIRST_ROW LAST_ROW OFFSET UNIT [TIMES|-] [MAX_GAP_S [MIN MAX]]\nruat workbench help\nruat graph FILE [NEW_OUTPUT_DIR]\nruat physics FILE [NEW_OUTPUT_DIR]\nruat mat4 inspect FILE.mat\nruat mat4 import FILE.mat NEW.ruws [NAME ...]\nruat mat4 export FILE.ruws NEW.mat [NAME ...]\nruat mat5 inspect FILE.mat\nruat mat5 import FILE.mat NEW.ruws [NAME ...]\nruat mat5 export FILE.ruws NEW.mat [NAME ...]\nruat model-exchange inspect INPUT.mdl\nruat model-exchange import INPUT.mdl NEW.ruaw\nruat prj-inspect-definition PROJECT.xml  (monolithic MATLAB project metadata only; no launcher/linked descriptors)\nruat convert VALUE FROM TO\nruat sample WAVE.csv NAME linear|hold TIME_S\nruat verify ACTUAL.csv REFERENCE.csv ABS REL\nruat repl\nruat calc SCRIPT.m [NEW_OUTPUT_DIR [INPUT.csv]]\nruat resume WORKSPACE.ruws|PROJECT.ruat [SCRIPT [NEW_DIR]]\nruat run CATALOG.tsv PROJECT.ruat [NEW_OUTPUT_DIR] [--bind SCRIPT.m ID NAME]\nruat db inspect DB.tsv [ID@REV]\nruat db import DB.tsv BATCH.tsv NEW.tsv\nruat db review DB.tsv DECISIONS.tsv NEW.tsv\nruat pack DB.tsv MODEL.ruat NEW.ruat SLOT=ID@REV ... [--workspace FILE.ruws] [--checks CASE.checks]\nruat project FILE.ruat [NEW_OUTPUT_DIR]\nruat sweep FILE.ruat SLOT UNIT VECTOR.csv\nruat grid FILE.ruat SLOT:UNIT=VECTOR.csv|@VARIABLE ...\n0 verified or command completed, 1 mismatch, 2 invalid input or I/O, 3 unchecked simulation",
             env!("CARGO_PKG_VERSION")
         );
         return Ok(0);
@@ -364,6 +368,18 @@ fn execute() -> Result<u8> {
     }
     if args[0] == "physics" {
         return physics_cli::execute(&args);
+    }
+    if args[0] == "mat4" {
+        return mat4_cli::execute(&args[1..]);
+    }
+    if args[0] == "mat5" {
+        return mat5_cli::execute(&args[1..]);
+    }
+    if args[0] == "model-exchange" {
+        return model_exchange_cli::execute(&args[1..]);
+    }
+    if args[0] == "prj-inspect-definition" {
+        return Ok(prj_cli::execute(&args[1..]));
     }
     if args[0] == "graph" {
         if !(2..=3).contains(&args.len()) {

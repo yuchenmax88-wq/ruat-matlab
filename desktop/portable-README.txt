@@ -66,10 +66,12 @@ The current worker can undo and redo its latest verified placement while
 the exact layout still matches. Group does not migrate an existing stored
 v1 Canvas; Undo does not cross from hierarchy back to a flat draft.
 
-This ZIP contains no browser Canvas, nested subsystem authoring, subsystem
-events, MATLAB/Simulink file adapter or topology-based physics module.
-The separate offline workspace HTML is not inside this ZIP. The original
-source editor and supported graph debugger remain separate workflow choices.
+This ZIP contains the Workbench and the matching RUAT 0.9.0 CLI. The
+Workbench does not provide a physical wiring canvas or general MATLAB /
+Simulink project support. The CLI includes the bounded native electrical
+analysis and MAT Level 4, uncompressed real MAT Level 5, and narrow MDL
+exchange commands. Optional R2024b FIG, SLX, and MLX tools are built and
+distributed separately. The offline workspace HTML is not inside this ZIP.
 
 Local state is stored separately from the unpacked folder:
 - Source recovery: %LOCALAPPDATA%\RUAT\Workbench\Drafts\v1

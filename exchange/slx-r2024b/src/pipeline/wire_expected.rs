@@ -1,0 +1,129 @@
+// Frozen allowed semantic tables for the owned R2024b synthetic scalar profile.
+// These are typed literal comparisons, not a file hash or an archive resolver.
+pub(super) const DEFAULT: [(&str, &str); 3] = [
+    (
+        "json",
+        "application/vnd.mathworks.simulink.graphicalInterface+json",
+    ),
+    (
+        "rels",
+        "application/vnd.openxmlformats-package.relationships+xml",
+    ),
+    ("xml", "application/vnd.mathworks.simulink.mdl+xml"),
+];
+pub(super) const OVERRIDE: [(&str, &str); 10] = [
+    (
+        "/metadata/coreProperties.xml",
+        "application/vnd.openxmlformats-package.core-properties+xml",
+    ),
+    (
+        "/metadata/mwcoreProperties.xml",
+        "application/vnd.mathworks.package.coreProperties+xml",
+    ),
+    (
+        "/metadata/mwcorePropertiesExtension.xml",
+        "application/vnd.mathworks.package.corePropertiesExtension+xml",
+    ),
+    (
+        "/metadata/mwcorePropertiesReleaseInfo.xml",
+        "application/vnd.mathworks.package.corePropertiesReleaseInfo+xml",
+    ),
+    (
+        "/simulink/configSet0.xml",
+        "application/vnd.mathworks.simulink.configSet+xml",
+    ),
+    (
+        "/simulink/configSetInfo.xml",
+        "application/vnd.mathworks.simulink.configSetInfo+xml",
+    ),
+    (
+        "/simulink/modelDictionary.xml",
+        "application/vnd.mathworks.simulink.mf0+xml",
+    ),
+    (
+        "/simulink/ScheduleCore.xml",
+        "application/vnd.mathworks.simulink.ScheduleCore+xml",
+    ),
+    (
+        "/simulink/ScheduleEditor.xml",
+        "application/vnd.mathworks.simulink.ScheduleEditor+xml",
+    ),
+    (
+        "/simulink/windowsInfo.xml",
+        "application/vnd.mathworks.simulink.blockDiagram+xml",
+    ),
+];
+pub(super) const ROOT: [(&str, &str, &str); 8] = [
+    (
+        "blockDiagram",
+        "http://schemas.mathworks.com/simulink/2010/relationships/blockDiagram",
+        "simulink/blockdiagram.xml",
+    ),
+    (
+        "blockDiagramDefaults",
+        "http://schemas.mathworks.com/simulink/2017/relationships/blockDiagramDefaults",
+        "simulink/bddefaults.xml",
+    ),
+    (
+        "configSetInfo",
+        "http://schemas.mathworks.com/simulink/2014/relationships/configSetInfo",
+        "simulink/configSetInfo.xml",
+    ),
+    (
+        "modelDictionary",
+        "http://schemas.mathworks.com/simulinkModel/2016/relationships/modelDictionary",
+        "simulink/modelDictionary.xml",
+    ),
+    (
+        "rId1",
+        "http://schemas.mathworks.com/package/2012/relationships/coreProperties",
+        "metadata/mwcoreProperties.xml",
+    ),
+    (
+        "rId2",
+        "http://schemas.mathworks.com/package/2014/relationships/corePropertiesExtension",
+        "metadata/mwcorePropertiesExtension.xml",
+    ),
+    (
+        "rId3",
+        "http://schemas.mathworks.com/package/2019/relationships/corePropertiesReleaseInfo",
+        "metadata/mwcorePropertiesReleaseInfo.xml",
+    ),
+    (
+        "rId4",
+        "http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties",
+        "metadata/coreProperties.xml",
+    ),
+];
+pub(super) const DIAGRAM: [(&str, &str, &str); 5] = [
+    (
+        "ScheduleCore",
+        "http://schemas.mathworks.com/simulink/2013/relationships/ScheduleCore",
+        "ScheduleCore.xml",
+    ),
+    (
+        "ScheduleEditor",
+        "http://schemas.mathworks.com/simulink/2013/relationships/ScheduleEditor",
+        "ScheduleEditor.xml",
+    ),
+    (
+        "graphicalInterface",
+        "http://schemas.mathworks.com/simulinkModel/2014/relationships/graphicalInterface",
+        "graphicalInterface.json",
+    ),
+    (
+        "system_root",
+        "http://schemas.mathworks.com/simulink/2010/relationships/system",
+        "systems/system_root.xml",
+    ),
+    (
+        "windowsInfo",
+        "http://schemas.mathworks.com/simulinkModel/2019/relationships/windowsInfo",
+        "windowsInfo.xml",
+    ),
+];
+pub(super) const CONFIG: [(&str, &str, &str); 1] = [(
+    "configSet0",
+    "http://schemas.mathworks.com/simulink/2014/relationships/configSet",
+    "configSet0.xml",
+)];

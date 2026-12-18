@@ -1,0 +1,15 @@
+[package]
+name = "ruat-slx-r2024b"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+ruat = { path = "../.." }
+ruat-slx-members = { path = "../slx-members" }
+
+[lints.rust]
+unsafe_code = "forbid"

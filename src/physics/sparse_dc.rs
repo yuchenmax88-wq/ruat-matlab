@@ -14,6 +14,8 @@ const NODE_CAP: usize = 1024;
 const BRANCH_CAP: usize = 2048;
 const SOURCE_CAP: usize = 64;
 const SAMPLE_CAP: usize = 256;
+const AUXILIARY_CAP: usize = 256;
+const FULL_TOPOLOGY: &str = "sparse full MNA admits only fixed resistors, independent DC voltage sources, current sensors and CCVS devices";
 const CG_CAP: usize = 4096;
 // Ground recovery can sum coherent small quotient residuals. Target a tighter
 // solve, then still certify all original physical rows without relaxation.
@@ -37,6 +39,30 @@ struct Branch {
     device: Device,
 }
 
+#[derive(Debug)]
+pub(in crate::physics) enum AuxiliaryLaw {
+    Meter,
+    Ccvs { control: String, gain: f64 },
+}
+
+#[derive(Debug)]
+struct Auxiliary {
+    ends: [String; 2],
+    law: AuxiliaryLaw,
+}
+
+pub(in crate::physics) enum FullLaw<'a> {
+    Resistor(f64),
+    Independent(f64),
+    Auxiliary(&'a AuxiliaryLaw),
+}
+
+pub(in crate::physics) struct FullBranch<'a> {
+    pub(in crate::physics) label: &'a str,
+    pub(in crate::physics) ends: [&'a str; 2],
+    pub(in crate::physics) law: FullLaw<'a>,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Deck {
     ground: Option<String>,
@@ -44,10 +70,22 @@ pub(super) struct Deck {
     nodes: BTreeSet<String>,
     branches: BTreeMap<String, Branch>,
     sources: usize,
+    auxiliaries: BTreeMap<String, Auxiliary>,
+    auxiliary_counts: [usize; 2],
 }
 
 impl Deck {
     pub(super) fn parse<'a>(lines: impl Iterator<Item = (usize, &'a str)>) -> Result<Self> {
+        // Select the bounded extension only on an actual seven-word CCVS
+        // statement. Meter-only and malformed legacy decks keep the old path.
+        let lines = lines.collect::<Vec<_>>();
+        let full = lines.iter().any(|(_, line)| {
+            let mut tokens = line.split_whitespace();
+            tokens.next() == Some("current-controlled-voltage") && tokens.count() == 6
+        });
+        if full {
+            return Self::parse_full(lines.into_iter());
+        }
         let mut deck = Self::default();
         for (ordinal, line) in lines {
             let words = line.split_whitespace().collect::<Vec<_>>();
@@ -56,6 +94,160 @@ impl Deck {
         }
         deck.validate()?;
         Ok(deck)
+    }
+
+    fn parse_full<'a>(lines: impl Iterator<Item = (usize, &'a str)>) -> Result<Self> {
+        let mut deck = Self::default();
+        for (ordinal, line) in lines {
+            let words = line.split_whitespace().collect::<Vec<_>>();
+            deck.full_statement(&words)
+                .map_err(|error| format!("line {ordinal}: {error}"))?;
+        }
+        if let Err(error) = deck.validate() {
+            if error
+                == "P_SPARSE_DC_TOPOLOGY sparse DC requires at least one positive fixed resistor"
+            {
+                return Err("P_SPARSE_MNA_TOPOLOGY sparse full MNA requires at least one positive fixed resistor".into());
+            }
+            return Err(error);
+        }
+        let ground = deck
+            .ground
+            .as_deref()
+            .ok_or("P_GROUND missing electrical reference")?;
+        for (id, extra) in &deck.auxiliaries {
+            for node in &extra.ends {
+                if node != ground && !deck.nodes.contains(node) {
+                    return Err(format!("P_PORT {id}: unknown electrical terminal {node}"));
+                }
+            }
+        }
+        for (id, extra) in &deck.auxiliaries {
+            if let AuxiliaryLaw::Ccvs { control, .. } = &extra.law
+                && !deck
+                    .auxiliaries
+                    .get(control)
+                    .is_some_and(|sense| matches!(sense.law, AuxiliaryLaw::Meter))
+            {
+                return Err(format!(
+                    "P_SPARSE_MNA_REFERENCE {id}: controlling branch must be a named current-sensor"
+                ));
+            }
+        }
+        Ok(deck)
+    }
+
+    fn full_statement(&mut self, words: &[&str]) -> Result<()> {
+        match words {
+            ["current-sensor", id, p, q] => self.add_aux(id, p, q, AuxiliaryLaw::Meter),
+            ["current-controlled-voltage", id, p, q, control, value, unit] => {
+                if *unit != "ohm" {
+                    return Err(format!(
+                        "P_UNIT {}: use literal ohm for transresistance",
+                        name(id)?
+                    ));
+                }
+                self.add_aux(
+                    id,
+                    p,
+                    q,
+                    AuxiliaryLaw::Ccvs {
+                        control: name(control)?,
+                        gain: si(value, unit, "ohm")?,
+                    },
+                )
+            }
+            ["capacitor" | "inductor", id, _, _, _, _, _, _]
+            | ["voltage-sine", id, _, _, _, _, _, _, _, _, _, _]
+            | [
+                "voltage-controlled-current" | "voltage-controlled-voltage",
+                id,
+                _,
+                _,
+                _,
+                _,
+                _,
+                _,
+            ]
+            | ["current-controlled-current", id, _, _, _, _, _]
+            | ["voltage-sensor", id, _, _]
+            | ["switch", id, _, _, _]
+            | ["diode", id, _, _, _, _, _, _]
+            | ["diode", id, _, _, _, _, _, _, "max-iterations", _] => Err(format!(
+                "P_SPARSE_MNA_TOPOLOGY {}: {FULL_TOPOLOGY}",
+                name(id)?
+            )),
+            ["bjt-npn", id, ..] if matches!(words.len(), 13 | 15) => Err(format!(
+                "P_SPARSE_MNA_TOPOLOGY {}: {FULL_TOPOLOGY}",
+                name(id)?
+            )),
+            ["resistor" | "voltage", id, _, _, _, _] => {
+                if self.auxiliaries.contains_key(*id) {
+                    return Err(format!("P_ID duplicate branch {id}"));
+                }
+                if self.branches.len() + self.auxiliaries.len() == BRANCH_CAP {
+                    return Err("P_LIMIT sparse DC permits at most 2048 branches".into());
+                }
+                self.statement(words)
+            }
+            _ => self.statement(words),
+        }
+    }
+
+    fn add_aux(&mut self, id: &str, p: &str, q: &str, law: AuxiliaryLaw) -> Result<()> {
+        let id = name(id)?;
+        if p == q {
+            return Err(format!("P_PORT {id}: identical electrical terminals"));
+        }
+        let ends = [name(p)?, name(q)?];
+        if self.branches.contains_key(&id) || self.auxiliaries.contains_key(&id) {
+            return Err(format!("P_ID duplicate branch {id}"));
+        }
+        if self.branches.len() + self.auxiliaries.len() == BRANCH_CAP {
+            return Err("P_LIMIT sparse DC permits at most 2048 branches".into());
+        }
+        let (index, limit) = match law {
+            AuxiliaryLaw::Meter => (
+                0,
+                "P_LIMIT sparse full MNA permits at most 256 current sensors",
+            ),
+            AuxiliaryLaw::Ccvs { .. } => (
+                1,
+                "P_LIMIT sparse full MNA permits at most 256 CCVS devices",
+            ),
+        };
+        if self.auxiliary_counts[index] == AUXILIARY_CAP {
+            return Err(limit.into());
+        }
+        self.auxiliary_counts[index] += 1;
+        self.auxiliaries.insert(id, Auxiliary { ends, law });
+        Ok(())
+    }
+
+    pub(in crate::physics) fn full_nodes(&self) -> &BTreeSet<String> {
+        &self.nodes
+    }
+
+    pub(in crate::physics) fn full_branches(&self) -> Vec<FullBranch<'_>> {
+        let mut branches = self
+            .branches
+            .iter()
+            .map(|(label, branch)| FullBranch {
+                label,
+                ends: [&branch.p, &branch.q],
+                law: match branch.device {
+                    Device::Resistor(r) => FullLaw::Resistor(r),
+                    Device::Voltage(v) => FullLaw::Independent(v),
+                },
+            })
+            .chain(self.auxiliaries.iter().map(|(label, b)| FullBranch {
+                label,
+                ends: b.ends.each_ref().map(String::as_str),
+                law: FullLaw::Auxiliary(&b.law),
+            }))
+            .collect::<Vec<_>>();
+        branches.sort_unstable_by_key(|branch| branch.label);
+        branches
     }
 
     fn statement(&mut self, words: &[&str]) -> Result<()> {
@@ -182,6 +374,9 @@ impl Deck {
             .as_deref()
             .ok_or("P_GROUND missing electrical reference")?;
         let (step, end) = self.timing.ok_or("P_TIME missing time declaration")?;
+        if !self.auxiliaries.is_empty() {
+            return super::stamped_be::sparse_mna::run(self, ground, sample_grid(step, end)?);
+        }
         let names = self
             .nodes
             .iter()

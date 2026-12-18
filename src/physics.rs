@@ -7,6 +7,7 @@ mod diode;
 mod network;
 mod sensor;
 mod sparse_dc;
+mod stamped_be;
 mod switch;
 
 use crate::{
@@ -41,11 +42,19 @@ struct Branch {
     device: Element,
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SparseShockley {
+    Passive,
+    RailVccs,
+}
+
 #[derive(Debug, Default)]
 pub struct Physics {
     ground: Option<String>,
     timing: Option<(f64, f64)>,
     dae_be: bool,
+    residual_be: bool,
+    sparse_shockley: Option<SparseShockley>,
     sparse: Option<sparse_dc::Deck>,
     nodes: BTreeSet<String>,
     branches: BTreeMap<String, Branch>,
@@ -139,7 +148,30 @@ impl Physics {
                 ..Self::default()
             });
         }
-        let mut circuit = Self::default();
+        let sparse_shockley = lines.peek().and_then(|(_, row)| {
+            let mut words = row.split_whitespace();
+            match (words.next(), words.next(), words.next()) {
+                (Some("analysis"), Some("residual-be-sparse"), None) => {
+                    Some(SparseShockley::Passive)
+                }
+                (Some("analysis"), Some("residual-be-sparse-rail-vccs"), None) => {
+                    Some(SparseShockley::RailVccs)
+                }
+                _ => None,
+            }
+        });
+        let residual_be = sparse_shockley.is_some()
+            || lines
+                .peek()
+                .is_some_and(|(_, row)| row.split_whitespace().eq(["analysis", "residual-be"]));
+        if residual_be {
+            lines.next();
+        }
+        let mut circuit = Self {
+            residual_be,
+            sparse_shockley,
+            ..Self::default()
+        };
         for (i, line) in lines {
             let words = line.split_whitespace().collect::<Vec<_>>();
             circuit.statement(&words).map_err(|e| {
@@ -474,6 +506,9 @@ impl Physics {
     }
 
     fn validate(&self) -> Result<()> {
+        if self.residual_be {
+            return stamped_be::validate(self);
+        }
         if let Some((tag, device)) = &self.bjt {
             return bjt::validate(self, tag, device);
         }
@@ -568,6 +603,9 @@ impl Physics {
             return sparse.run();
         }
         self.validate()?;
+        if self.residual_be {
+            return stamped_be::run(self);
+        }
         if let Some((tag, device)) = &self.bjt {
             return bjt::run(self, tag, device);
         }

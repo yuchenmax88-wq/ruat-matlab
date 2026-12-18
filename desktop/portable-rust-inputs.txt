@@ -26,6 +26,12 @@ src/engineering_project/mod.rs
 src/engineering_project/science.rs
 src/engineering_project/storage.rs
 src/engineering_project/workspace_view.rs
+src/exchange.rs
+src/exchange/mat4.rs
+src/exchange/mat5.rs
+src/exchange/mdl.rs
+src/exchange/mlx_headers.rs
+src/exchange/prj_definition.rs
 src/expression.rs
 src/graph/blocks.rs
 src/graph/mod.rs
@@ -43,8 +49,11 @@ src/lib.rs
 src/limits.rs
 src/main.rs
 src/mapped_cli.rs
+src/mat4_cli.rs
+src/mat5_cli.rs
 src/matrix.rs
 src/model.rs
+src/model_exchange_cli.rs
 src/numeric.rs
 src/ode.rs
 src/physics.rs
@@ -56,8 +65,12 @@ src/physics/diode.rs
 src/physics/network.rs
 src/physics/sensor.rs
 src/physics/sparse_dc.rs
+src/physics/stamped_be.rs
+src/physics/stamped_be/shockley.rs
+src/physics/stamped_be/sparse_mna.rs
 src/physics/switch.rs
 src/physics_cli.rs
+src/prj_cli.rs
 src/project.rs
 src/report.rs
 src/signal.rs

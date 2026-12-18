@@ -58,7 +58,9 @@ impl Workspace {
         let mut count = 0;
         let mut budget = crate::limits::SCRIPT_WORK;
         for (i, raw) in src.trim_start_matches('\u{feff}').lines().enumerate() {
-            let line = raw.split('%').next().unwrap_or("").trim();
+            let code = raw.split('%').next().unwrap_or("");
+            let leading = code.len() - code.trim_start().len();
+            let line = code.trim();
             let mut brackets = 0i32;
             let mut start = 0;
             for (pos, ch) in line.char_indices().chain([(line.len(), '\n')]) {
@@ -67,7 +69,10 @@ impl Workspace {
                     ']' => brackets -= 1,
                     ';' if brackets != 0 => continue,
                     ';' | '\n' => {
-                        let stmt = line[start..pos].trim();
+                        let segment = &line[start..pos];
+                        let stmt = segment.trim();
+                        let column =
+                            1 + leading + start + (segment.len() - segment.trim_start().len());
                         start = pos + 1;
                         if stmt.is_empty() {
                             continue;
@@ -77,7 +82,7 @@ impl Workspace {
                             return Err("script exceeds 512 statements".into());
                         }
                         let name = next
-                            .statement(stmt, &mut budget)
+                            .statement(stmt, column, &mut budget)
                             .map_err(|e| format!("line {}: {e}", i + 1))?;
                         if ch != ';' {
                             let v = next.numeric(&name)?;
@@ -107,7 +112,7 @@ impl Workspace {
         *self = next;
         Ok(output)
     }
-    fn statement(&mut self, stmt: &str, budget: &mut u64) -> Result<String> {
+    fn statement(&mut self, stmt: &str, column: usize, budget: &mut u64) -> Result<String> {
         if !stmt.is_ascii() || stmt.len() > 8192 {
             return Err("expression must be ASCII up to 8192 bytes".into());
         }
@@ -118,8 +123,10 @@ impl Workspace {
             s: expr,
             ws: self,
             budget,
+            expression_len: expr.len(),
+            expression_column: column + stmt.len() - expr.len(),
         };
-        let result = parser.expr(0, 0)?;
+        let result = parser.expr(0, 0, EndScope::Direct)?;
         if !parser.s.trim().is_empty() {
             return Err(format!("unexpected token near {}", parser.s));
         }
@@ -217,12 +224,76 @@ fn function(name: &str, mut args: Vec<Numeric>) -> Result<Numeric> {
     Ok(real_function(name, args)?.into())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EndScope {
+    Direct,
+    FunctionArgument,
+    ArraySelector,
+}
+
+#[derive(Clone, Copy)]
+struct EndSpan {
+    column: usize,
+}
+
+impl EndSpan {
+    fn error(self, code: &str, detail: &str) -> String {
+        let start = self.column;
+        let end = start + "end".len();
+        format!("{code} columns {start}..{end}: {detail}")
+    }
+
+    fn context_error(self, scope: EndScope) -> String {
+        if scope == EndScope::ArraySelector {
+            self.error(
+                "P_END_SELECTOR",
+                "unbound end must be a bare, non-nested array selector",
+            )
+        } else {
+            self.error(
+                "P_END_CONTEXT",
+                "unbound end is only supported as a whole array selector",
+            )
+        }
+    }
+
+    fn arity_error(self) -> String {
+        self.error(
+            "P_END_ARITY",
+            "bare end requires one or two array selectors",
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+enum PendingSelector {
+    All,
+    Index(usize),
+    End(EndSpan),
+}
+
+// Recognize the language's whole ASCII identifier, never a prefix of
+// another identifier. The returned token is a suffix of the original input
+// and remains distinct from any on-the-fly trimmed parser position.
+fn end_token(source: &str) -> Option<(&str, &str)> {
+    let at = source.trim_start();
+    let after = at.strip_prefix("end")?;
+    (!after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')).then_some((at, after))
+}
+
 struct Parser<'a> {
     s: &'a str,
     ws: &'a Workspace,
     budget: &'a mut u64,
+    expression_len: usize,
+    expression_column: usize,
 }
 impl Parser<'_> {
+    fn end_span(&self, at: &str) -> EndSpan {
+        EndSpan {
+            column: self.expression_column + self.expression_len - at.len(),
+        }
+    }
     fn charge(&mut self, work: u64) -> Result<()> {
         *self.budget = self.budget.checked_sub(work).ok_or("script work limit")?;
         Ok(())
@@ -254,12 +325,12 @@ impl Parser<'_> {
             false
         }
     }
-    fn expr(&mut self, min: u8, d: usize) -> Result<Numeric> {
+    fn expr(&mut self, min: u8, d: usize, end_scope: EndScope) -> Result<Numeric> {
         if d > 32 {
             return Err("nesting limit".into());
         }
         let mut v = if self.eat("(") {
-            let value = self.expr(0, d + 1)?;
+            let value = self.expr(0, d + 1, end_scope)?;
             if !self.eat(")") {
                 return Err("missing ')'".into());
             }
@@ -269,41 +340,93 @@ impl Parser<'_> {
             self.s = rest;
             literal(body)?.into()
         } else if self.eat("-") {
-            self.expr(3, d + 1)?.binary("*", scalar(-1.)?.into())?
+            self.expr(3, d + 1, end_scope)?
+                .binary("*", scalar(-1.)?.into())?
         } else if self.eat("+") {
-            self.expr(3, d + 1)?
+            self.expr(3, d + 1, end_scope)?
         } else if self.s.starts_with(|ch: char| ch.is_ascii_alphabetic()) {
             let len = self
                 .s
                 .bytes()
                 .take_while(|b| b.is_ascii_alphanumeric() || *b == b'_')
                 .count();
-            let key = &self.s[..len];
-            self.s = &self.s[len..];
+            let at = self.s;
+            let key = &at[..len];
+            self.s = &at[len..];
             if self.eat("(") {
                 let mut args = Vec::new();
                 let mut idx = Vec::new();
                 let variable = self.ws.vars.get(key);
+                let shadowed = self.ws.vars.contains_key("end");
+                let nested_scope = if variable.is_some() || end_scope == EndScope::ArraySelector {
+                    EndScope::ArraySelector
+                } else {
+                    EndScope::FunctionArgument
+                };
                 loop {
                     if variable.is_some() && self.eat(":") {
-                        idx.push(None)
+                        idx.push(PendingSelector::All);
+                    } else if variable.is_some()
+                        && end_scope == EndScope::Direct
+                        && !shadowed
+                        && let Some((token, after)) = end_token(self.s)
+                        && after.trim_start().starts_with([',', ')'])
+                    {
+                        if d == 32 {
+                            return Err("nesting limit".into());
+                        }
+                        idx.push(PendingSelector::End(self.end_span(token)));
+                        self.s = after;
+                        self.charge(1)?;
                     } else {
-                        let arg = self.expr(0, d + 1)?;
+                        let arg = self.expr(0, d + 1, nested_scope)?;
                         if variable.is_some() {
-                            idx.push(Some(positive(arg.scalar()?)?))
+                            idx.push(PendingSelector::Index(positive(arg.scalar()?)?));
                         } else {
-                            args.push(arg)
+                            args.push(arg);
                         }
                     }
                     if self.eat(")") {
                         break;
+                    }
+                    // Only expose the actual unbound end token in the narrow
+                    // unsupported range spelling. Do not reclassify other
+                    // range syntax, ordinary names or end(...) calls.
+                    if variable.is_some()
+                        && !shadowed
+                        && let Some((token, after)) = self.s.strip_prefix(':').and_then(end_token)
+                        && !after.trim_start().starts_with('(')
+                    {
+                        return Err(self.end_span(token).context_error(EndScope::ArraySelector));
                     }
                     if !self.eat(",") || idx.len() > 2 || args.len() >= 3 {
                         return Err("invalid argument list".into());
                     }
                 }
                 if let Some(m) = variable {
-                    m.selection(&idx)?
+                    let axes = match idx.len() {
+                        1 => [m.real().values().len(), 0],
+                        2 => [m.dims().0, m.dims().1],
+                        _ => {
+                            if let Some(span) = idx.iter().find_map(|i| match *i {
+                                PendingSelector::End(span) => Some(span),
+                                _ => None,
+                            }) {
+                                return Err(span.arity_error());
+                            }
+                            [0, 0]
+                        }
+                    };
+                    let resolved = idx
+                        .iter()
+                        .enumerate()
+                        .map(|(position, selector)| match *selector {
+                            PendingSelector::All => None,
+                            PendingSelector::Index(n) => Some(n),
+                            PendingSelector::End(_) => Some(axes[position]),
+                        })
+                        .collect::<Vec<_>>();
+                    m.selection(&resolved)?
                 } else {
                     match (key, args.as_slice()) {
                         ("inv", [m]) => {
@@ -324,6 +447,8 @@ impl Parser<'_> {
                     }
                     function(key, args)?
                 }
+            } else if key == "end" && !self.ws.vars.contains_key(key) {
+                return Err(self.end_span(at).context_error(end_scope));
             } else if key == "pi" && !self.ws.vars.contains_key(key) {
                 scalar(std::f64::consts::PI)?.into()
             } else if matches!(key, "i" | "j") && !self.ws.vars.contains_key(key) {
@@ -376,7 +501,7 @@ impl Parser<'_> {
                 break;
             }
             self.s = &self.s[op.len()..];
-            let rhs = self.expr(p + 1, d + 1)?;
+            let rhs = self.expr(p + 1, d + 1, end_scope)?;
             self.charge_binary(&v, op, &rhs)?;
             v = v.binary(op, rhs)?;
         }

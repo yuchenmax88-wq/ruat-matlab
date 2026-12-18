@@ -223,15 +223,24 @@ fn science_cli_scope_preserves_workbench_without_exposing_later_features() {
     let script = status(cli(&["workbench", "session-script-run"], Some("A=2;")), 0);
     assert!(script.contains(r#""status":"computed""#));
     assert!(script.contains(r#""data":[2]"#));
-    for command in ["canvas", "mat4"] {
-        assert!(
-            !help
-                .lines()
-                .any(|line| line.starts_with(&format!("ruat {command} ")))
-        );
-        let body = status(cli(&[command], None), 2);
-        assert!(body.contains(r#""status":"error""#), "{command}: {body}");
-    }
+    assert!(!help.lines().any(|line| line.starts_with("ruat canvas ")));
+    let body = status(cli(&["canvas"], None), 2);
+    assert!(body.contains(r#""status":"error""#), "canvas: {body}");
+    let mat4_help = help
+        .lines()
+        .filter(|line| line.starts_with("ruat mat4 "))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        mat4_help,
+        [
+            "ruat mat4 inspect FILE.mat",
+            "ruat mat4 import FILE.mat NEW.ruws [NAME ...]",
+            "ruat mat4 export FILE.ruws NEW.mat [NAME ...]",
+        ]
+    );
+    let body = status(cli(&["mat4"], None), 2);
+    assert!(body.contains(r#""status":"error""#), "mat4: {body}");
+    assert!(body.contains("P_MAT4_USAGE"), "mat4: {body}");
     for command in [
         "session-canvas-check",
         "session-canvas-source",

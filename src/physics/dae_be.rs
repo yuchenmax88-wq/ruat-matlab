@@ -1,9 +1,9 @@
 //! Opt-in, bounded index-one RLC backward Euler with unreduced MNA at every point.
+use super::stamped_be::{LegacyPlan, strict_ratio as ratio};
 use super::{
     AUDIT_BYTES, AUDIT_ROWS, Element, Physics, PhysicsRun, Result, SOURCE_LIMIT, Trace, Waveforms,
     finite, grid, mul, quote,
 };
-use crate::Matrix;
 use std::{collections::BTreeMap, fmt::Write as _};
 
 const MAX_STEPS: usize = 8192;
@@ -14,14 +14,6 @@ const REL_ROW: f64 = 128. * f64::EPSILON;
 fn add(x: &mut f64, y: f64, what: &str) -> Result<()> {
     *x = finite(*x + y, what)?;
     Ok(())
-}
-
-fn ratio(x: f64, y: f64, what: &str) -> Result<f64> {
-    let z = finite(x / y, what)?;
-    if z == 0. && x != 0. {
-        return Err(format!("P_NUMERIC {what} underflows"));
-    }
-    Ok(z)
 }
 
 fn row_close(defect: f64, scale: f64) -> Result<bool> {
@@ -196,10 +188,6 @@ fn incidence(pins: [usize; 2]) -> [(usize, f64); 2] {
     [(pins[0], 1.), (pins[1], -1.)]
 }
 
-fn stamp(a: &mut [f64], n: usize, i: usize, j: usize, v: f64) -> Result<()> {
-    add(&mut a[i * n + j], v, "DAE MNA coefficient")
-}
-
 #[derive(Clone, Copy)]
 struct Link<'a> {
     label: &'a str,
@@ -216,8 +204,7 @@ struct Circuit<'a> {
     ind: Option<usize>,
     n: usize,
     dim: usize,
-    matrix: Vec<f64>,
-    forcing: Vec<f64>,
+    plan: LegacyPlan,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -263,94 +250,33 @@ struct Point {
 
 impl<'a> Circuit<'a> {
     fn prepare(model: &'a Physics) -> Result<Self> {
-        let ground = model
-            .ground
-            .as_deref()
-            .ok_or("P_GROUND missing electrical reference")?;
-        let mut ids = model
-            .nodes
-            .iter()
-            .enumerate()
-            .map(|(i, name)| (name.as_str(), i))
-            .collect::<BTreeMap<_, _>>();
-        let n = ids.len();
-        ids.insert(ground, n);
-        let mut links = Vec::with_capacity(model.branches.len());
-        let mut dim = n;
+        let (plan, layout) = LegacyPlan::compile(model)?;
+        let mut links = Vec::with_capacity(layout.branches.len());
         let (mut cap, mut ind) = (None, None);
-        for (label, b) in &model.branches {
-            let slot = match b.device {
-                Element::R(_) => None,
-                Element::V(_) | Element::C { .. } | Element::L { .. } => {
-                    let k = dim;
-                    dim += 1;
-                    Some(k)
-                }
-                Element::Sine(_) => {
-                    return Err(format!(
-                        "P_DAE_TOPOLOGY {label}: backward Euler admits only fixed resistors, independent DC sources and capacitor/inductor branches"
-                    ));
-                }
-            };
-            match b.device {
+        for branch in layout.branches {
+            let device = &model.branches[branch.label];
+            match device.device {
                 Element::C { .. } => cap = Some(links.len()),
                 Element::L { .. } => ind = Some(links.len()),
                 _ => (),
             }
             links.push(Link {
-                label,
-                from: &b.from,
-                to: &b.to,
-                pins: [ids[b.from.as_str()], ids[b.to.as_str()]],
-                element: b.device,
-                slot,
+                label: branch.label,
+                from: &device.from,
+                to: &device.to,
+                pins: branch.pins,
+                element: device.device,
+                slot: branch.slot,
             });
         }
-        let mut matrix = vec![0.; dim * dim];
-        let mut forcing = vec![0.; dim];
-        for &link in &links {
-            let ports = incidence(link.pins);
-            if let Element::R(r) = link.element {
-                let g = ratio(1., r, "DAE resistor conductance")?;
-                for (i, s) in ports {
-                    for (j, t) in ports {
-                        if i < n && j < n {
-                            stamp(&mut matrix, dim, i, j, s * t * g)?;
-                        }
-                    }
-                }
-            } else {
-                let slot = link
-                    .slot
-                    .ok_or("P_DAE_RANK missing physical branch unknown")?;
-                for (i, s) in ports {
-                    if i < n {
-                        stamp(&mut matrix, dim, i, slot, s)?;
-                        if !matches!(link.element, Element::L { .. }) {
-                            stamp(&mut matrix, dim, slot, i, s)?;
-                        }
-                    }
-                }
-                match link.element {
-                    Element::V(v) => forcing[slot] = v,
-                    Element::C { initial, .. } => forcing[slot] = initial,
-                    Element::L { initial, .. } => {
-                        matrix[slot * dim + slot] = 1.;
-                        forcing[slot] = initial;
-                    }
-                    _ => return Err("P_DAE_RANK missing physical branch row".into()),
-                }
-            }
-        }
         Ok(Self {
-            ids,
+            ids: layout.ids,
             links,
             cap,
             ind,
-            n,
-            dim,
-            matrix,
-            forcing,
+            n: layout.ground_index,
+            dim: plan.dimension(),
+            plan,
         })
     }
 
@@ -379,21 +305,7 @@ impl<'a> Circuit<'a> {
     }
 
     fn coefficients(&self, ordinal: usize, h: f64) -> Result<[f64; 2]> {
-        if ordinal == 0 {
-            return Ok([0., 0.]);
-        }
-        let mut q = [0., 0.];
-        for (z, value) in q.iter_mut().zip(self.store_values()) {
-            if value != 0. {
-                *z = h / value;
-                if !z.is_finite() || *z == 0. {
-                    return Err(format!(
-                        "P_DAE_STEP {ordinal}: non-finite or underflowed storage coefficient"
-                    ));
-                }
-            }
-        }
-        Ok(q)
+        self.plan.step_coefficients(ordinal, h)
     }
 
     fn value(&self, x: &[f64], i: usize) -> f64 {
@@ -401,59 +313,13 @@ impl<'a> Circuit<'a> {
     }
 
     fn solve(&self, ordinal: usize, h: f64, previous: [f64; 2]) -> Result<Point> {
-        let coeff = self.coefficients(ordinal, h)?;
-        let mut physical = self.matrix.clone();
-        let mut rhs = self.forcing.clone();
-        if ordinal > 0 {
-            if let Some(k) = self.cap {
-                let column = self.links[k]
-                    .slot
-                    .ok_or("P_DAE_RANK missing capacitor branch unknown")?;
-                stamp(&mut physical, self.dim, column, column, -coeff[0])?;
-                rhs[column] = previous[0];
-            }
-            if let Some(k) = self.ind {
-                let link = self.links[k];
-                let column = link
-                    .slot
-                    .ok_or("P_DAE_RANK missing inductor branch unknown")?;
-                for (i, polarity) in incidence(link.pins) {
-                    if i < self.n {
-                        stamp(&mut physical, self.dim, column, i, -polarity * coeff[1])?;
-                    }
-                }
-                rhs[column] = previous[1];
-            }
-        }
-        let mut scaled = physical.clone();
-        let mut y = rhs.clone();
-        let rank_failure = || {
-            if ordinal == 0 {
-                "P_DAE_RANK t0: unreduced initial MNA is singular or ill-conditioned".into()
-            } else {
-                format!(
-                    "P_DAE_RANK step {ordinal}: unreduced backward Euler MNA is singular or ill-conditioned"
-                )
-            }
-        };
-        for (row, b) in scaled.chunks_exact_mut(self.dim).zip(&mut y) {
-            let largest = row.iter().map(|x| x.abs()).fold(0., f64::max);
-            if largest == 0. {
-                return Err(rank_failure());
-            }
-            for x in row {
-                *x = ratio(*x, largest, "DAE row scaling")?;
-            }
-            *b = ratio(*b, largest, "DAE right-side scaling")?;
-        }
-        let solved = Matrix::new(self.dim, self.dim, scaled)?
-            .solve(&Matrix::new(self.dim, 1, y)?)
-            .map_err(|_| rank_failure())?;
-        let x = solved.values();
-        if x.len() != self.dim || !x.iter().all(|v| v.is_finite()) {
-            return Err(rank_failure());
-        }
-        for (i, (row, &goal)) in physical.chunks_exact(self.dim).zip(&rhs).enumerate() {
+        let assembled = self.plan.assemble(ordinal, h, previous)?;
+        let (physical, rhs) = assembled.raw_rows();
+        #[cfg(test)]
+        capture::record(self, ordinal, h, previous, physical, rhs);
+        let solved = assembled.solve_legacy(ordinal)?;
+        let x = solved.as_slice();
+        for (i, (row, &goal)) in physical.chunks_exact(self.dim).zip(rhs).enumerate() {
             let mut sum = 0.;
             let mut scale = goal.abs();
             for (&a, &v) in row.iter().zip(x) {
@@ -825,4 +691,314 @@ pub(super) fn run(model: &Physics) -> Result<PhysicsRun> {
         audit,
         json,
     })
+}
+
+#[cfg(test)]
+mod capture {
+    use super::{Circuit, Physics, Result, quote};
+    use std::cell::Cell;
+
+    thread_local! {
+        static ACTIVE: Cell<Option<(&'static str, &'static str)>> = const { Cell::new(None) };
+        static MATRIX_COUNT: Cell<usize> = const { Cell::new(0) };
+    }
+
+    const RC_PARTIAL: &str = "ruat-physics 1
+analysis dae-be
+time 0.125 s 0.3125 s
+ground G
+node X
+node S
+voltage Drive S G 4 V
+resistor Feed S X 2 ohm
+capacitor Store X G 2 F 1 V
+";
+
+    const RL_PARTIAL: &str = "ruat-physics 1
+analysis dae-be
+time 0.5 s 1.25 s
+ground G
+node S
+node X
+voltage Drive S G 3 V
+resistor Feed S X 2 ohm
+inductor Coil X G 1 H -0.75 A
+";
+
+    const RLC_PARTIAL: &str = "ruat-physics 1
+analysis dae-be
+time 0.125 s 0.3125 s
+ground G
+node Y
+node S
+node X
+voltage Drive S G 5 V
+resistor Feed S X 2 ohm
+inductor Coil X Y 0.5 H -0.25 A
+capacitor Store Y G 0.25 F 0.5 V
+";
+
+    const LADDER32_PARTIAL: &str = "ruat-physics 1
+analysis dae-be
+time 0.125 s 0.3125 s
+ground G
+node A00
+node A01
+node A02
+node A03
+node A04
+node A05
+node A06
+node A07
+node A08
+node A09
+node A10
+node A11
+node A12
+node A13
+node A14
+node A15
+node A16
+node A17
+node A18
+node A19
+node A20
+node A21
+node A22
+node A23
+node A24
+node A25
+node A26
+node A27
+node A28
+node A29
+node A30
+node A31
+voltage Drive A00 G 2 V
+resistor R00 A00 A01 2 ohm
+resistor R01 A01 A02 2 ohm
+resistor R02 A02 A03 2 ohm
+resistor R03 A03 A04 2 ohm
+resistor R04 A04 A05 2 ohm
+resistor R05 A05 A06 2 ohm
+resistor R06 A06 A07 2 ohm
+resistor R07 A07 A08 2 ohm
+resistor R08 A08 A09 2 ohm
+resistor R09 A09 A10 2 ohm
+resistor R10 A10 A11 2 ohm
+resistor R11 A11 A12 2 ohm
+resistor R12 A12 A13 2 ohm
+resistor R13 A13 A14 2 ohm
+resistor R14 A14 A15 2 ohm
+resistor R15 A15 A16 2 ohm
+resistor R16 A16 A17 2 ohm
+resistor R17 A17 A18 2 ohm
+resistor R18 A18 A19 2 ohm
+resistor R19 A19 A20 2 ohm
+resistor R20 A20 A21 2 ohm
+resistor R21 A21 A22 2 ohm
+resistor R22 A22 A23 2 ohm
+resistor R23 A23 A24 2 ohm
+resistor R24 A24 A25 2 ohm
+resistor R25 A25 A26 2 ohm
+resistor R26 A26 A27 2 ohm
+resistor R27 A27 A28 2 ohm
+resistor R28 A28 A29 2 ohm
+resistor R29 A29 A30 2 ohm
+resistor R30 A30 A31 2 ohm
+capacitor Store A31 G 1 F 0.5 V
+";
+
+    const SIGNED_ZERO: &str = "ruat-physics 1
+analysis dae-be
+time 0.125 s 0 s
+ground G
+node X
+node S
+voltage Drive S G -0 V
+resistor Feed S X 1 ohm
+capacitor Store X G 1 F -0 V
+inductor Coil X G 1 H -0 A
+";
+
+    const ROW_SCALING_UNDERFLOW: &str = "ruat-physics 1
+analysis dae-be
+time 0.125 s 0 s
+ground G
+node X
+node Y
+resistor Anchor X G 1e-308 ohm
+resistor Coupling X Y 1e308 ohm
+capacitor Store Y G 1 F 0 V
+";
+
+    const COEFFICIENT_UNDERFLOW: &str = "ruat-physics 1
+analysis dae-be
+time 1e-300 s 1e-300 s
+ground G
+node X
+resistor Return X G 1 ohm
+capacitor Store X G 1e300 F 0 V
+";
+
+    const ROW_UNDERFLOW: &str = "P_NUMERIC DAE row scaling underflows";
+    const COEFFICIENT_UNDERFLOW_ERROR: &str =
+        "P_DAE_STEP 1: non-finite or underflowed storage coefficient";
+
+    fn bit_array(values: &[f64]) -> String {
+        let payload = values
+            .iter()
+            .map(|x| format!(r#""{:016x}""#, x.to_bits()))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("[{payload}]")
+    }
+
+    fn labels(values: &[String]) -> String {
+        let payload = values
+            .iter()
+            .map(|label| quote(label))
+            .collect::<Vec<_>>()
+            .join(",");
+        format!("[{payload}]")
+    }
+
+    pub(super) fn record(
+        circuit: &Circuit<'_>,
+        sample: usize,
+        h: f64,
+        previous: [f64; 2],
+        physical: &[f64],
+        rhs: &[f64],
+    ) {
+        let Some((case, route)) = ACTIVE.get() else {
+            return;
+        };
+        let dim = circuit.dim;
+        assert_eq!(physical.len(), dim * dim);
+        assert_eq!(rhs.len(), dim);
+
+        let mut rows = vec![String::new(); dim];
+        let mut columns = vec![String::new(); dim];
+        for (&name, &slot) in &circuit.ids {
+            if slot < circuit.n {
+                rows[slot] = format!("kcl:{name}");
+                columns[slot] = format!("voltage:{name}");
+            }
+        }
+        for link in &circuit.links {
+            if let Some(slot) = link.slot {
+                rows[slot] = format!("branch:{}", link.label);
+                columns[slot] = format!("current:{}", link.label);
+            }
+        }
+        assert!(rows.iter().chain(&columns).all(|label| !label.is_empty()));
+
+        if case == "signed_zero" {
+            let zero = if route == "raw_prior" { -0_f64 } else { 0_f64 };
+            assert_eq!(previous.map(f64::to_bits), [zero.to_bits(); 2]);
+            for link in &circuit.links {
+                if let Some(slot) = link.slot {
+                    let sign = if link.label == "Drive" { 0_f64 } else { zero };
+                    assert_eq!(rhs[slot].to_bits(), sign.to_bits());
+                }
+            }
+        }
+
+        let phase = if sample == 0 { "initial" } else { "step" };
+        println!(
+            concat!(
+                r#"DAE_CAPTURE {{"schema":1,"case":"{}","route":"{}","event":"matrix","#,
+                r#""phase":"{}","sample":{},"dim":{},"h_bits":"{:016x}","previous_bits":{},"#,
+                r#""row_labels":{},"column_labels":{},"a_bits":{},"b_bits":{}}}"#
+            ),
+            case,
+            route,
+            phase,
+            sample,
+            dim,
+            h.to_bits(),
+            bit_array(&previous),
+            labels(&rows),
+            labels(&columns),
+            bit_array(physical),
+            bit_array(rhs)
+        );
+        MATRIX_COUNT.set(MATRIX_COUNT.get() + 1);
+    }
+
+    fn observe(
+        case: &'static str,
+        route: &'static str,
+        run: impl FnOnce() -> Result<()>,
+        matrices: usize,
+        expected_error: Option<&str>,
+    ) {
+        assert!(ACTIVE.replace(Some((case, route))).is_none());
+        MATRIX_COUNT.set(0);
+        println!(r#"DAE_CAPTURE {{"schema":1,"case":"{case}","route":"{route}","event":"begin"}}"#);
+        let result = run();
+        let count = MATRIX_COUNT.get();
+        assert_eq!(ACTIVE.replace(None), Some((case, route)));
+        let error = result
+            .as_ref()
+            .err()
+            .map_or_else(|| "null".into(), |e| quote(e));
+        println!(
+            r#"DAE_CAPTURE {{"schema":1,"case":"{case}","route":"{route}","event":"result","ok":{},"error":{error},"matrix_count":{count}}}"#,
+            result.is_ok()
+        );
+        assert_eq!(count, matrices, "{case}:{route} actual assembly count");
+        assert_eq!(
+            result.as_ref().err().map(String::as_str),
+            expected_error,
+            "{case}:{route}"
+        );
+    }
+
+    fn deck(case: &'static str, text: &str, count: usize, error: Option<&str>) {
+        observe(
+            case,
+            "deck",
+            || Physics::parse(text)?.simulate().map(|_| ()),
+            count,
+            error,
+        );
+    }
+
+    #[test]
+    fn bridge_ab() {
+        println!();
+        deck("rc_partial", RC_PARTIAL, 4, None);
+        deck("rl_partial", RL_PARTIAL, 4, None);
+        deck("rlc_partial", RLC_PARTIAL, 4, None);
+        deck("ladder32_partial", LADDER32_PARTIAL, 4, None);
+        deck("signed_zero", SIGNED_ZERO, 1, None);
+        // The decimal parser and linear SI addition canonicalize authored -0.
+        // Inject explicit negative prior state into the actual legacy step call to
+        // exercise the shared assembler's legacy forcing assignment.
+        observe(
+            "signed_zero",
+            "raw_prior",
+            || {
+                Circuit::prepare(&Physics::parse(SIGNED_ZERO)?)?
+                    .solve(1, 0.125, [-0., -0.])
+                    .map(|_| ())
+            },
+            1,
+            None,
+        );
+        deck(
+            "row_scaling_underflow",
+            ROW_SCALING_UNDERFLOW,
+            1,
+            Some(ROW_UNDERFLOW),
+        );
+        deck(
+            "coefficient_underflow",
+            COEFFICIENT_UNDERFLOW,
+            0,
+            Some(COEFFICIENT_UNDERFLOW_ERROR),
+        );
+    }
 }
